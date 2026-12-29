@@ -28,6 +28,7 @@ node tests/run.mjs retitle
 node tests/run.mjs revise
 node tests/run.mjs quick
 node tests/run.mjs switch
+node tests/run.mjs pin-layout
 node tests/run.mjs mention
 node tests/run.mjs choice
 node tests/run.mjs association
@@ -65,6 +66,10 @@ done
 - 每个工作台先问能做什么，再让模型复述引用，最后框选一块不同的内容提问。既检查请求里确实有图片，也要对着截图核对模型读出的字。仅检查请求格式无法证明识别正确。
 - 这轮 Mac 真实模型测试中，轻发读到了稿件中关于评论区的句子，反馈箱读到了“存草稿的入口不明显”，导图读到了“沿着河岸”和“带上相机”，留座读到了“青苔”、10 点和 4 人。短句被框断的部分不会自动补全。
 - Windows 的 Actions 运行真实 Electron 窗口和本地测试响应，不使用个人密钥。没有对接社交平台、公司会议室或真实邀请系统。
+
+## 置顶和收藏
+
+`pin-layout` 在临时资料中切换三种侧栏样式、折叠方式、图钉显示和五种卡片操作。检查图钉与星标独立、菜单可用、误删可撤销、整卡进入轻发、窄屏显示、按页重置、重载持久化和旧偏好兼容。标有「示例」的卡片只能收藏，不向运行时添加工作台。当前工作台另有活动入口，侧栏置顶列表不会重复显示这一台。
 
 ## 安装包验收
 

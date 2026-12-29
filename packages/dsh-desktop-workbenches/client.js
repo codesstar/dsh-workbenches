@@ -1354,6 +1354,11 @@ Start by asking for the first piece of information still missing.`,
     const duoStatus=id=>demoPrefs()[id]?.status||(planIds.includes(id)?'on':'none')
     const duoOn=id=>planIds.includes(id)&&duoStatus(id)==='on'
     const duoFav=id=>!!demoPrefs()[id]?.favorite
+    function saveMarketChoice(id,change){
+      const settings=demoPrefs()
+      settings[id]={...settings[id],...change}
+      localStorage.setItem(demoMarketKey,JSON.stringify(settings))
+    }
     function duoCatalog(catalog){
       const mock=[
         ['meet','会议纪要','效率','从会议记录里提取结论、负责人和截止时间'],
@@ -7594,14 +7599,26 @@ return {draft,initial,storageKey}})()
       hover:'M4 15c0-5 3-9 10-9h5m-4-4 4 4-4 4M4 19h.1m5-.1h10',
       expanded:'M3 6h18v12H3zM9 6v12M15 6v12'
     }
-    const defaults={keepSidebar:{},sidebarPins:planIds,entry:'top',topTrigger:'click',sidebarPinning:true,method:'E',place:'corner',size:36,form:'whale',look:'compact',hover:false,point:null,edge:null,per:0,layout:'pages',barScale:100,barLength:345}
+    const pinDefaults={sidebarPinning:true,pinStyle:'flat',pinMode:'fold',pinClosed:false,pinKeep:true}
+    const pageDefaults={cardLayout:'smart',pinTab:true}
+    const switchDefaults={entry:'top',topTrigger:'click',method:'E',place:'corner',size:36,form:'whale',look:'compact',hover:false,point:null,edge:null,per:0,layout:'pages',barScale:100,barLength:345}
+    const defaults={keepSidebar:{},sidebarPins:planIds,...pinDefaults,...pageDefaults,...switchDefaults}
+    const pinStyles=['indent','flat','icons'],cardLayouts=['all','title','smart','card','menu']
     function whalePrefs(){
       try {
         const val=JSON.parse(localStorage.getItem('dsh.whale.v2'))
         if(val&&Object.hasOwn(shapes,val.form)&&Object.hasOwn(modes,val.method)&&Object.hasOwn(positions,val.place)){
           const {topHover,...saved}=val
           const topTrigger=Object.hasOwn(topTriggers,val.topTrigger)?val.topTrigger:topHover===true?'hover':defaults.topTrigger
-          return {...defaults,...saved,topTrigger,per:val.barLength==null&&val.per===4?0:val.per??defaults.per}
+          const prefs={...defaults,...saved,topTrigger,per:val.barLength==null&&val.per===4?0:val.per??defaults.per}
+          for(const [key,choices] of Object.entries({pinStyle:pinStyles,pinMode:['fold','fixed'],cardLayout:cardLayouts})){
+            if(!choices.includes(prefs[key]))prefs[key]=defaults[key]
+          }
+          for(const key of ['sidebarPinning','pinClosed','pinKeep','pinTab']){
+            if(typeof prefs[key]!=='boolean')prefs[key]=defaults[key]
+          }
+          prefs.sidebarPins=Array.isArray(saved.sidebarPins)?[...new Set(saved.sidebarPins.filter(id=>typeof id==='string'))]:defaults.sidebarPins
+          return prefs
         }
       }catch{}
       return defaults
@@ -7782,7 +7799,7 @@ return {draft,initial,storageKey}})()
           }
           if(marketOpen||market){
             if(stage!=='open'){go('open');return}
-            return point(find('[data-duo="'+fbId+'"] .bwUse.open')||find('.bwTablist'))
+            return point(find('[data-duo="'+fbId+'"] :is(.bwUse.open,.bwInfo[data-open])')||find('.bwTablist'))
           }
           if(desk){
             if(stage==='back'){
@@ -8112,11 +8129,39 @@ return {draft,initial,storageKey}})()
 
     function SwitchSettings({t,inWorkbench,prefs,setPrefs,done,preview,live,metrics,items}){
       const panel=React.useRef(null)
+      const [page,selectPage]=React.useState('switch')
+      const pages=['switch','pins','page']
+      const reset=()=>setPrefs(page==='switch'?switchDefaults:page==='pins'?pinDefaults:pageDefaults)
+      const choosePage=(id)=>{
+        selectPage(id)
+        panel.current.scrollTop=0
+        panel.current.querySelector('[data-page="'+id+'"]')?.focus({preventScroll:true})
+      }
+      const pageKeys=e=>{
+        if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+        e.preventDefault()
+        const index=pages.indexOf(page)
+        choosePage(e.key==='Home'?pages[0]:e.key==='End'?pages.at(-1):pages[(index+(e.key==='ArrowRight'?1:-1)+pages.length)%pages.length])
+      }
+      const trap=e=>{
+        if(e.key!=='Tab')return
+        const targets=[...panel.current.querySelectorAll('button:not(:disabled),input,summary')].filter(el=>el.tabIndex!==-1&&el.getClientRects().length)
+        if(e.shiftKey&&e.target===targets[0]){e.preventDefault();targets.at(-1)?.focus()}
+        if(!e.shiftKey&&e.target===targets.at(-1)){e.preventDefault();targets[0]?.focus()}
+      }
       React.useEffect(()=>{
+        const previous=document.activeElement
+        const el=panel.current
+        el.querySelector('[aria-selected=true]')?.focus({preventScroll:true})
         const outside=e=>{if(!panel.current?.contains(e.target)&&!e.target.closest('.bwConfigure,.dshWbWhale'))done()}
         window.addEventListener('pointerdown',outside,true)
-        return ()=>window.removeEventListener('pointerdown',outside,true)
+        return ()=>{
+          window.removeEventListener('pointerdown',outside,true)
+          if(document.activeElement===document.body||el.contains(document.activeElement))previous?.focus?.({preventScroll:true})
+        }
       },[])
+      const toggle=(field,label,disabled=false)=>h('button',{type:'button',className:'bwPinSetting','data-field':field,role:'switch','aria-checked':prefs[field],disabled,
+        onClick:()=>setPrefs({[field]:!prefs[field]})},label,h(SidebarState,{on:prefs[field]}))
       const icons=['D','E'].includes(prefs.method)
       const group=(title,field,list,extra={})=>h('section',null,h('b',null,title),h('div',{className:'bwGroup','data-field':field},
         ...Object.entries(list).map(([id,name])=>h('button',{type:'button',key:id,'aria-pressed':String(prefs[field])===id,
@@ -8125,20 +8170,36 @@ return {draft,initial,storageKey}})()
             if(['layout','per','look'].includes(field))live()
           }},
           field==='form'&&h(Shape,{form:id}),field==='method'&&h('small',null,id),name))))
-      return h('div',{className:'bwSettings',ref:panel,role:'dialog','aria-label':'切换工作台设置'},
-        h('header',null,'切换工作台',h('button',{type:'button',onClick:done,'aria-label':'关闭设置'},'×')),
-        group('切换入口','entry',{top:'顶部显示',both:'悬浮切换',sidebar:'仅侧栏'}),
+      return h('div',{className:'bwSettings',ref:panel,role:'dialog','aria-modal':true,'aria-label':t('settingsTitle'),onKeyDown:trap},
+        h('header',null,t('settingsTitle'),h('button',{type:'button',onClick:done,'aria-label':t('closeSettings')},'×')),
+        h('div',{className:'bwPrefTabs',role:'tablist','aria-label':t('settingsTitle'),onKeyDown:pageKeys},
+          ...pages.map(id=>h('button',{type:'button',role:'tab',key:id,id:'bw-settings-'+id,'data-page':id,'aria-selected':page===id,
+            tabIndex:page===id?0:-1,'aria-controls':'bw-preferences',onClick:()=>choosePage(id)},t(id+'Tab')))),
+        h('div',{role:'tabpanel',id:'bw-preferences','aria-labelledby':'bw-settings-'+page},
+        page==='pins'&&h(React.Fragment,null,
+          toggle('sidebarPinning',t('pinEnable')),
+          !prefs.sidebarPinning?h('p',null,t('pinDisabled')):h(React.Fragment,null,
+            group(t('pinStyle'),'pinStyle',Object.fromEntries(pinStyles.map(id=>[id,t('pin_'+id)]))),
+            group(t('pinMode'),'pinMode',{fold:t('fold'),fixed:t('fixed')}),
+            prefs.pinStyle==='flat'&&toggle('pinKeep',t('pinKeep')),
+            h('section',{className:'bwManagePins'},h('b',null,t('pinList')),
+              ...items.map(item=>h('div',{className:'bwPinned',key:item.id},h(WhaleIcon,{item}),h('span',{className:'bwManageName'},item.title),
+                h(PinButton,{item,active:sidebarPinIds(prefs).includes(item.id)}))),
+              !items.length&&h('p',null,t('empty'))))),
+        page==='page'&&h(React.Fragment,null,
+          group(t('pageLayout'),'cardLayout',Object.fromEntries(cardLayouts.map(id=>[id,t('layout_'+id)]))),
+          h('p',{className:'bwLayoutNote','aria-live':'polite'},t('note_'+prefs.cardLayout)),
+          toggle('pinTab',t('pinTab'),!prefs.sidebarPinning),
+          !prefs.sidebarPinning&&h('p',null,t('pinOff'))),
+        page==='switch'&&h(React.Fragment,null,
+        group(t('entryType'),'entry',{top:t('topEntry'),both:t('floatEntry'),sidebar:t('sideEntry')}),
         prefs.entry==='top'&&h(React.Fragment,null,
           h('section',null,h('b',null,t('topTrigger')),h(TopTriggers,{t,value:prefs.topTrigger,onChange:setPrefs})),
           h('div',{className:'tsHint'},h('span',{'aria-live':'polite'},t((inWorkbench?'hint_':'entryHint_')+prefs.topTrigger)),
             inWorkbench&&h('button',{type:'button',onClick:()=>{
               done()
               requestAnimationFrame(()=>window.dispatchEvent(new Event('dsh:top-guide')))
-            }},'查看引导'))),
-
-        h('button',{type:'button',className:'bwPinSetting',role:'switch','aria-checked':prefs.sidebarPinning,
-          onClick:()=>setPrefs({sidebarPinning:!prefs.sidebarPinning})},'侧栏置顶',h(SidebarState,{on:prefs.sidebarPinning})),
-        !prefs.sidebarPinning&&h('p',null,'已隐藏图钉和置顶入口，重新开启后会恢复。'),
+            }},t('guide')))),
         h(SidebarChoices,{items}),
         
         prefs.entry==='both'&&h(React.Fragment,null,
@@ -8158,7 +8219,8 @@ return {draft,initial,storageKey}})()
         icons&&prefs.hover&&h('p',null,'按住图标或展开后的切换栏，拖动即可调整位置。'),
         icons&&group('按钮外观','form',Object.fromEntries(Object.entries(shapes).map(([id,x])=>[id,x.label]))),
         icons&&h('label',null,'按钮大小',h('input',{type:'range',min:24,max:52,value:prefs.size,onChange:e=>setPrefs({size:+e.target.value})}),h('output',null,prefs.size+' px'))),
-        h('footer',null,h('button',{type:'button',onClick:()=>setPrefs({...defaults,sidebarPins:prefs.sidebarPins,keepSidebar:prefs.keepSidebar})},'恢复默认'),h('kbd',null,'⌘ ⇧ .'),prefs.entry!=='both'?h('button',{type:'button',onClick:done},'完成'):h('button',{type:'button',onClick:preview},'预览切换栏')))
+        )),
+        h('footer',null,h('button',{type:'button',onClick:reset},t('resetPage')),h('kbd',null,'⌘ ⇧ .'),page!=='switch'||prefs.entry!=='both'?h('button',{type:'button',onClick:done},t('finish')):h('button',{type:'button',onClick:preview},t('previewBar'))))
     }
     function switchPosition(prefs,point,width,height,expanded){
       const place=prefs.place
@@ -8186,19 +8248,27 @@ return {draft,initial,storageKey}})()
       const panel=usePanelInfo(x=>x.activePanelId)
       const enabled=React.useSyncExternalStore(workbenchPreference.subscribe.bind(workbenchPreference),workbenchPreference.getSnapshot.bind(workbenchPreference))
       const prefs=useSwitchPrefs()
-      const {entry}=prefs
-      const pins=sidebarPinIds(prefs)
+      const t=service.ctx.locale.bind(WHALE_NS)
+      const listId=React.useId()
       if(!enabled||!wide)return null
       const found=state.active&&catalog.find(x=>x.id===state.active)
       const current=found&&displayEntry(found)
+      const byId=new Map(availableWorkbenches(service,state,catalog).map(item=>[item.id,item]))
+      const pins=prefs.sidebarPinning?sidebarPinIds(prefs).filter(id=>id!==current?.id&&byId.has(id)).map(id=>byId.get(id)):[]
+      const canFold=pins.length>0&&prefs.pinMode==='fold'
+      const closed=canFold&&prefs.pinClosed
+      const foldLabel=t(closed?'unfoldPins':'foldPins')
       return h(React.Fragment,null,
         current&&h(ActiveWorkbench,{service,panel,current,pending}),
-        prefs.sidebarPinning&&pins.length>0&&h(SidebarPins,{items:availableWorkbenches(service,state,catalog),ids:pins,current,service,disabled:!!pending}),
         h('nav',{className:'dshWb dshWbSidebarSwitcher bwSide','data-dsh-workbench-switcher':'','data-selected':panel===PANEL?'true':undefined,'aria-label':tr('工作台导航')},
           h('button',{type:'button',className:'dshWbWorkbenchHome','aria-label':tr('打开工作台主页'),onClick:()=>service.showMarket()},
             h(MarketIcon,{name:'market',size:16}),h('span',null,tr('工作台'))),
-          h('button',{type:'button',className:'bwConfigure','aria-label':'切换工作台设置',title:'切换工作台设置  ⌘ ⇧ .',onClick:()=>window.dispatchEvent(new Event(settingsEvent))},
-            h('svg',{width:16,height:16,viewBox:'0 0 24 24',stroke:'currentColor',fill:'none',strokeWidth:1.6,strokeLinecap:'round'},h('path',{d:'M3 7h4m6 0h8M3 17h9m6 0h3'}),h('circle',{cx:10,cy:7,r:2.6}),h('circle',{cx:15,cy:17,r:2.6})))))
+          canFold&&h('button',{className:'bwFoldPins',type:'button','aria-expanded':!closed,'aria-controls':listId,
+            'aria-label':foldLabel+' · '+pins.length,title:foldLabel,onClick:()=>updateSwitchPrefs({pinClosed:!closed})},
+            closed&&pins.length,areaGlyph('M9 5l7 7-7 7',15)),
+          h('button',{type:'button',className:'bwConfigure','aria-label':t('settingsTitle'),title:t('settingsTitle')+'  ⌘ ⇧ .',onClick:()=>window.dispatchEvent(new Event(settingsEvent))},
+            h('svg',{width:16,height:16,viewBox:'0 0 24 24',stroke:'currentColor',fill:'none',strokeWidth:1.6,strokeLinecap:'round'},h('path',{d:'M3 7h4m6 0h8M3 17h9m6 0h3'}),h('circle',{cx:10,cy:7,r:2.6}),h('circle',{cx:15,cy:17,r:2.6})))),
+        pins.length>0&&h(SidebarPins,{pins,prefs,closed,listId,service,t,disabled:!!pending}))
     }
 
     // The overlay and sidebar are separate React roots.
@@ -8270,29 +8340,34 @@ return {draft,initial,storageKey}})()
       return sidebarPinIds(useSwitchPrefs()).includes(id)
         ?both('取消置顶','Unpin from sidebar'):both('置顶到侧边栏','Pin to sidebar')
     }
-    function PinButton({item,active,onToggle}){
+    function PinButton({item,active,onToggle,disabled=false}){
       const title=active?both('取消置顶','Unpin from sidebar'):both('置顶到侧边栏','Pin to sidebar')
       return h('button',{type:'button',className:'bwPinBtn','data-pin-id':item.id,
-        'aria-pressed':active,'aria-label':title+' · '+item.title,
+        'aria-pressed':active,'aria-label':title+' · '+item.title,title,disabled,
         onMouseDown:e=>e.preventDefault(),onClick:()=>{toggleSidebarPin(item.id);onToggle?.()}},
         h('svg',{viewBox:'0 0 24 24',width:15,height:15,stroke:'currentColor',fill:active?'currentColor':'none',
           strokeLinecap:'round',strokeLinejoin:'round',strokeWidth:1.8,'aria-hidden':true},
           h('path',{d:'M6.5 3h11M8 3l.6 6.3L5 13v2h14v-2l-3.6-3.7L16 3M12 15v6'})))
     }
-    function SidebarPins({items,ids,current,service,disabled}){
-      const byId=new Map(items.map(item=>[item.id,item]))
-      const pins=ids.filter(id=>id!==current?.id&&byId.has(id))
+    function SidebarPins({pins,prefs,closed,listId,service,t,disabled}){
+      const icons=prefs.pinStyle==='icons'
+      const [page,turn]=React.useState(0)
+      const last=Math.ceil(pins.length/4)-1
+      const at=Math.min(last,page)
       const list=React.useRef(null)
-      React.useLayoutEffect(()=>{if(list.current&&pins[0]===ids[0])list.current.scrollTop=0},[ids[0]])
-      if(!pins.length)return null
-      return h('nav',{className:'bwSidebarPins',ref:list,'aria-label':both('置顶工作台','Pinned workbenches')},
-        ...pins.map(id=>{
-          const item=byId.get(id)
-          return h('div',{className:'bwPinned',key:id,'data-pinned-id':id},
-            h('button',{type:'button',className:'bwPinnedOpen',title:item.title,disabled,
-              onClick:()=>service.run(service.open(id))},h(WhaleIcon,{item}),h('span',null,item.title)),
-            h(PinButton,{item,active:true}))
-        }))
+      React.useLayoutEffect(()=>{turn(0);list.current.scrollTop=0},[prefs.sidebarPins[0]])
+      React.useEffect(()=>{if(page>last)turn(last)},[page,last])
+      const step=delta=>h('button',{type:'button',className:'bwPinStep',disabled:at+delta<0||at+delta>last,
+        'aria-label':t(delta<0?'prevPins':'nextPins'),onClick:()=>turn(at+delta)},areaGlyph(delta<0?'M15 5l-7 7 7 7':'M9 5l7 7-7 7',15))
+      return h('nav',{className:'bwSidebarPins',ref:list,id:listId,hidden:closed,'data-style':prefs.pinStyle,
+        'data-quiet':prefs.pinStyle==='indent'||!prefs.pinKeep,'aria-label':both('置顶工作台','Pinned workbenches')},
+        icons&&last>0&&step(-1),
+        ...(icons?pins.slice(at*4,at*4+4):pins).map(item=>
+          h('div',{className:'bwPinned',key:item.id,'data-pinned-id':item.id},
+            h('button',{type:'button',className:'bwPinnedOpen',title:item.title,'aria-label':item.title,disabled,
+              onClick:()=>service.run(service.open(item.id))},h(WhaleIcon,{item}),!icons&&h('span',null,item.title)),
+            !icons&&h(PinButton,{item,active:true}))),
+        icons&&last>0&&step(1))
     }
     function matchesWorkbench(item,text){
       const query=text.trim().toLowerCase()
@@ -8617,12 +8692,30 @@ return {draft,initial,storageKey}})()
     const WHALE_NS = 'dsh-desktop-workbenches.whale'
     const whaleCopy = {
       zh: { switch: '切换工作台', chat: '会话', search: '搜索已安装的工作台', empty: '还没有可切换的工作台', none: '没有匹配的工作台', browse: '浏览工作台', find: '去工作台搜索', back: '返回切换栏', current: '当前', hover: '移入展开', reset: '恢复右下角', size: '大小', ready: '正在加载工作台…', page:'页',
+        settingsTitle:'工作台设置',switchTab:'切换工作台',pinsTab:'侧栏置顶',pageTab:'工作台页面',closeSettings:'关闭设置',resetPage:'恢复本页默认',finish:'完成',previewBar:'预览切换栏',
         topTrigger:'展开方式',trigger_click:'点击展开',trigger_hover:'移入展开',trigger_expanded:'默认展开',
+        pinEnable:'显示侧栏置顶',pinDisabled:'已隐藏图钉和置顶入口，重新开启后会恢复。',pinStyle:'置顶样式',pin_indent:'缩进列表',pin_flat:'平铺列表',pin_icons:'一行图标',
+        pinMode:'展开方式',fold:'可收起',fixed:'始终展开',pinKeep:'常显图钉',pinList:'管理置顶',pinEmpty:'还没有置顶工作台',pinHelp:'点已启用工作台的图钉，把它放到侧栏。',pinOff:'在「侧栏置顶」开启后显示。',
+        foldPins:'收起置顶工作台',unfoldPins:'展开置顶工作台',prevPins:'上一组工作台',nextPins:'下一组工作台',pinned:'已置顶',pin:'置顶到侧边栏',unpin:'取消置顶',
+        pageLayout:'卡片操作',pinTab:'显示「已置顶」页',layout_all:'全部常显',layout_title:'标题旁',layout_smart:'按页精简',layout_card:'整卡打开',layout_menu:'仅菜单',
+        note_all:'图钉、星标、更多和主按钮并排显示在右侧。',note_title:'图钉和星标放在名称旁，右侧保留更多和主按钮。',note_smart:'发现和已置顶页优先显示星标，已安装和收藏页优先显示图钉。移入卡片可见其他操作。',
+        note_card:'点卡片直接打开已启用的工作台，点「…」查看详情。未安装的仍需点「安装」。',note_menu:'移入卡片，点「…」置顶或收藏。',favorite:'收藏',unfavorite:'取消收藏',details:'查看详情',openCard:'打开',sample:'示例',thirdParty:'第三方',
+        entryType:'切换入口',topEntry:'顶部显示',floatEntry:'悬浮切换',sideEntry:'仅侧栏',guide:'查看引导',
+        undoRemoval:'撤销',unpinned:'已取消置顶',unstarred:'已取消收藏',
         hint_click:'点击顶部名称切换工作台。',hint_hover:'鼠标移到顶部名称上时展开。',hint_expanded:'点击正文或切换工作台，切换栏都不会收起。',
         entryHint_click:'进入工作台后，点击顶部名称即可切换。',entryHint_hover:'进入工作台后，鼠标移到顶部名称上即可展开。',entryHint_expanded:'进入工作台时自动展开切换栏，点击正文也不会收起。',
         expandedGuide:'直接在顶部切换工作台或回到会话。' },
       en: { switch: 'Switch workbench', chat: 'Chat', search: 'Search installed workbenches', empty: 'No workbenches available', none: 'No matches', browse: 'Browse workbenches', find: 'Search catalog', back: 'Back', current: 'Current', hover: 'Open on hover', reset: 'Reset position', size: 'Size', ready: 'Loading workbenches…', page:'Page',
+        settingsTitle:'Workbench settings',switchTab:'Switching',pinsTab:'Sidebar pins',pageTab:'Directory',closeSettings:'Close settings',resetPage:'Reset this tab',finish:'Done',previewBar:'Preview switcher',
         topTrigger:'Expand switcher',trigger_click:'Click',trigger_hover:'Hover',trigger_expanded:'Keep open',
+        pinEnable:'Show sidebar pins',pinDisabled:'Pins are hidden. Turn them back on to restore your shortcuts.',pinStyle:'Pin layout',pin_indent:'Nested list',pin_flat:'Flat list',pin_icons:'Icon row',
+        pinMode:'Visibility',fold:'Collapsible',fixed:'Always open',pinKeep:'Always show pin icons',pinList:'Manage pins',pinEmpty:'No pinned workbenches',pinHelp:'Pin an enabled workbench to keep it in the sidebar.',pinOff:'Enable sidebar pins to show this tab.',
+        foldPins:'Collapse pinned workbenches',unfoldPins:'Expand pinned workbenches',prevPins:'Previous workbenches',nextPins:'Next workbenches',pinned:'Pinned',pin:'Pin to sidebar',unpin:'Unpin from sidebar',
+        pageLayout:'Card actions',pinTab:'Show the Pinned tab',layout_all:'Always visible',layout_title:'By title',layout_smart:'By section',layout_card:'Click to open',layout_menu:'Menu only',
+        note_all:'Pin, favorite, more and the primary button appear together on the right.',note_title:'Pin and favorite appear by the name. More and the primary button stay on the right.',note_smart:'Discover and Pinned prioritize stars. Installed and Favorites prioritize pins. Hover for other actions.',
+        note_card:'Click the card to open an enabled workbench. Use … for details. Installation still requires the Install button.',note_menu:'Hover over the card and click … to pin or favorite.',favorite:'Favorite',unfavorite:'Remove from favorites',details:'View details',openCard:'Open',sample:'Sample',thirdParty:'Third party',
+        entryType:'Switcher',topEntry:'Top bar',floatEntry:'Floating',sideEntry:'Sidebar only',guide:'Show guide',
+        undoRemoval:'Undo',unpinned:'Unpinned',unstarred:'Removed from favorites',
         hint_click:'Click the name at the top to switch.',hint_hover:'Hover over the name to expand.',hint_expanded:'The switcher stays open when you click in the page or switch workbenches.',
         entryHint_click:'In a workbench, click its name at the top to switch.',entryHint_hover:'In a workbench, hover over its name to expand.',entryHint_expanded:'The switcher opens when you enter a workbench and stays open as you work.',
         expandedGuide:'Switch workbenches or return to Chat from the top bar.' }
@@ -10662,6 +10755,18 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .dshWbWhale .bwStackRow{width:100%;justify-content:space-around;align-items:center}
 .dshWbWhale .bwStackRow button{flex:0 1 auto}
 .bwSettings button.bwPinSetting{display:flex;align-items:center;width:100%;height:30px;margin:8px 0 0;padding:0 4px 0 0;font-weight:500}
+.bwSettings button.bwPinSetting:disabled{opacity:.55;cursor:default}
+.bwSettings .bwPrefTabs{display:flex;align-items:stretch;gap:8px;border-bottom:1px solid var(--dsw-alias-border-l2);margin:4px 0 14px}
+.bwSettings .bwPrefTabs button{flex:1;position:relative;min-height:36px;color:var(--dsw-alias-label-secondary);padding:3px 0;font-size:13px}
+.bwSettings .bwPrefTabs button[aria-selected=true]{font-weight:600;color:var(--dsw-alias-label-primary)}
+.bwSettings .bwPrefTabs button[aria-selected=true]:after{content:'';position:absolute;height:2px;left:12%;right:12%;bottom:-1px;background:var(--dsw-alias-state-business-primary);border-radius:2px}
+.bwSettings :is(button,summary):focus-visible,.bwSide button:focus-visible,.bwSidebarPins button:focus-visible,.bwRow :is(.bwPinBtn,.bwStar,.bwMore):focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.bwSettings [data-field=cardLayout]{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.bwSettings [data-field=cardLayout] button{grid-column:span 2;min-width:0;white-space:normal;padding:2px}
+.bwSettings [data-field=cardLayout] button:nth-child(n+4){grid-column:span 3}
+.bwSettings .bwLayoutNote{line-height:1.6;min-height:3.2em;margin-top:10px}
+.bwSettings .bwManagePins{border-top:1px solid var(--dsw-alias-border-l2);padding-top:12px}
+.bwManagePins .bwManageName{flex:1;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 .bwSidebarPrefs{margin:5px 0 7px;font-size:13px}
 .bwSidebarPrefs summary{cursor:pointer;line-height:24px;font-weight:500}
 .bwSidebarPrefs>div{max-height:204px;overflow:auto;overscroll-behavior:contain}
@@ -10722,8 +10827,25 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .bwIconEdit footer .bwSave{background:#4276df;color:white;padding-inline:18px}
 .bwIconEdit footer button:hover,.bwIconEdit .bwFile button:hover{filter:brightness(1.15)}
 .bwIconEdit p{margin:12px 0 0;color:#e47070;font-size:13px}
-.bwSidebarPins{margin:0 2px 4px;max-height:min(152px,27vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-app-region:no-drag}
-.bwActive:has(+.bwSidebarPins){margin-bottom:4px}
+.bwSide.dshWbSidebarSwitcher{gap:2px}
+.bwSide:has(+.bwSidebarPins:not([hidden])){margin-bottom:4px}
+.bwSide .bwFoldPins,.bwSidebarPins .bwPinStep{border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:2px;height:28px;background:none;color:var(--dsw-alias-label-secondary);border-radius:7px;padding:0 6px;font-size:12px}
+.bwSide .bwFoldPins:hover,.bwSidebarPins .bwPinStep:enabled:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.bwSide .bwFoldPins[aria-expanded=true] svg{transform:rotate(90deg)}
+.bwSidebarPins{margin:0 2px 8px;max-height:min(152px,27vh);min-width:0;flex:none;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-app-region:no-drag}
+.bwSidebarPins[hidden]{display:none}
+.bwSidebarPins[data-style=indent]{margin-left:18px;padding-left:8px;border-left:1px solid var(--dsw-alias-border-l2);max-height:min(144px,27vh)}
+.bwSidebarPins[data-style=indent] .bwPinned{padding-left:7px;min-height:36px}
+.bwSidebarPins[data-style=indent] .bwPinnedOpen{height:36px}
+.bwSidebarPins[data-style=icons]:not([hidden]){display:flex;align-items:center;gap:3px;padding-inline:5px}
+.bwSidebarPins[data-style=icons] .bwPinned{flex:0 1 39px;padding:0}
+.bwSidebarPins[data-style=icons] .bwPinnedOpen{justify-content:center}
+.bwSidebarPins[data-style=icons] .bwTile{width:24px;height:24px}
+.bwSidebarPins .bwPinStep{padding:0 2px}
+.bwSidebarPins .bwPinStep:disabled{opacity:.4;cursor:default}
+@media(hover:hover) and (pointer:fine){
+ .bwSidebarPins[data-quiet=true] .bwPinned:not(:hover,:focus-within) .bwPinBtn{opacity:0;pointer-events:none}
+}
 .bwPinned,.bwOption{display:flex;align-items:center;border-radius:9px;min-width:0}
 .bwPinned{padding:0 7px 0 11px;min-height:38px;gap:6px;color:var(--dsw-alias-label-primary);font-size:14px}
 .bwPinned:hover,.bwPinned:focus-within{background:var(--dsw-alias-interactive-bg-hover)}
@@ -10877,18 +10999,41 @@ body:has(.wbTour,dialog[open],.bwSettings) .wbNewVersion{display:none}
 .bwDirectory .bwFilter .dshWbRefresh{background:none;border:0;color:var(--bw-muted)}
 .bwGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px clamp(18px,3cqw,60px);margin:0 -10px}
 .bwGrid .dshWbEmpty{grid-column:1/-1}
-.bwRow{min-width:0;display:flex;gap:6px;align-items:center;border-radius:14px;padding:13px 10px;transition:background .14s}
+.bwRow{position:relative;min-width:0;display:grid;grid-template-columns:46px minmax(0,1fr) auto;grid-template-rows:26px 21px;gap:0 9px;align-items:center;border-radius:14px;padding:12px 10px}
 .bwRow:is(:hover,:focus-within,:has([aria-expanded=true])){background:var(--bw-hover)}
-.bwInfo{display:flex;min-width:0;flex:1;align-items:center;gap:12px;text-align:left}
+.bwRow .bwBadge{grid-column:1;grid-row:1/3}
 .bwBadge{display:grid;place-items:center;flex:none;width:46px;height:46px;background:var(--bw-hover);border:1px solid var(--bw-line);border-radius:50%}
 .bwBadge .bwTile{width:30px;height:30px;border-radius:9px;box-shadow:inset 0 1px 1px #ffffff63,0 3px 7px #0002}
-.bwCopy{display:grid;gap:5px;min-width:0}
-.bwCopy>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bwCopy strong{font-size:15px;font-weight:550;line-height:21px}
-.bwCopy>span{font-size:13px;line-height:19px;color:var(--bw-muted)}
-.bwMore{width:26px;height:26px;border-radius:7px;font-size:11px;opacity:0;color:var(--bw-muted)}
-.bwRow:is(:hover,:focus-within) .bwMore,.bwMore[aria-expanded=true]{opacity:1}
-.bwMore:hover{background:var(--bw-hover)}
+.bwRow .bwTitleLine,.bwRow .bwCardEnd,.bwRow .bwQuick{display:flex;align-items:center;gap:4px;min-width:0}
+.bwRow .bwTitleLine{grid-column:2;grid-row:1}
+.bwRow .bwInfo{text-align:left;min-width:0}
+.bwRow .bwInfo:after{content:'';position:absolute;inset:0;border-radius:14px}
+.bwRow .bwInfo:hover{color:var(--dsw-alias-state-business-primary)}
+.bwRow .bwInfo:focus-visible{outline:0}
+.bwRow .bwInfo:focus-visible:after{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.bwRow .bwDescription,.bwRow .bwInfo strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bwRow .bwInfo strong{font-size:14px;font-weight:550;line-height:21px}
+.bwRow .bwDescription{grid-column:2;grid-row:2;font-size:13px;line-height:19px;color:var(--bw-muted)}
+.bwRow .bwCardEnd{grid-column:3;grid-row:1/3;position:relative}
+.bwRow .bwQuick{position:relative;flex:none;gap:1px}
+.bwRow .bwQuick>span{display:flex}
+.bwDirectory .bwRemoval{position:fixed;z-index:20;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:16px;width:max-content;max-width:calc(100% - 36px);box-sizing:border-box;padding:8px 12px 8px 16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);font-size:13px;color:var(--dsw-alias-label-primary);-webkit-app-region:no-drag}
+.bwDirectory .bwRemoval span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bwDirectory .bwRemoval button{padding:5px;flex:none;border:0;cursor:pointer;font:inherit;color:var(--dsw-alias-state-business-primary);background:none}
+.bwRow .bwMore,.bwRow .bwStar{display:grid;place-items:center;flex:none;width:26px;height:26px;border:0;background:none;border-radius:7px;color:var(--dsw-alias-label-tertiary);padding:0;cursor:pointer}
+.bwRow .bwMore{font-size:11px;letter-spacing:1px}
+.bwRow .bwMore:is(:hover,[aria-expanded=true]),.bwRow .bwStar:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.bwRow .bwStar[aria-pressed=true]{color:var(--dsw-alias-state-warn-primary)}
+.bwRow .bwStar[aria-pressed=true] svg{fill:currentColor}
+.bwRow .bwOpenHint{display:flex;align-items:center;gap:2px;white-space:nowrap;color:var(--dsw-alias-state-business-primary);font-size:12px;pointer-events:none}
+.bwRow[data-card=card] .bwQuick{flex-direction:row-reverse}
+@media(hover:hover) and (pointer:fine){
+ .bwRow:not(:hover,:focus-within,:has([aria-expanded=true])) :is(.bwOnDemand,.bwOpenHint),
+ .bwRow[data-card=menu]:not(:hover,:focus-within) .bwMore[aria-expanded=false]{opacity:0;pointer-events:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ .bwRow .bwOnDemand,.bwRow .bwOpenHint,.bwRow .bwMore,.bwPinned .bwPinBtn{transition:opacity .14s ease-out}
+}
 .bwRow .bwUse,.dshWbModal .bwUse{flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;font-weight:500;font-size:13px;white-space:nowrap;min-width:46px;padding:0 10px;height:30px;border:1px solid var(--dsw-alias-border-l2)}
 .bwUse.open,.bwUse:hover{color:var(--dsw-alias-state-business-primary,#7da4f7);border-color:#709aef61}
 .bwUse:hover{background:#6594fc16}
@@ -10897,21 +11042,25 @@ body:has(.wbTour,dialog[open],.bwSettings) .wbNewVersion{display:none}
 @container workbench-market (max-width:940px){.bwGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container workbench-market (max-width:750px){.bwDirectory .bwHead{gap:12px;padding-top:36px}.bwHead .bwTools{margin-left:auto}.bwDirectory .feature nav button{font-size:12px}.bwDirectory .feature nav{gap:12px}.bwDirectory .feature .spot-copy strong{font-size:22px}}
 @container workbench-market (max-width:620px){.bwGrid{grid-template-columns:minmax(0,1fr)}.bwRow .bwMore{opacity:1}.bwFilter{flex-wrap:wrap}.bwDirectory .feature nav button:not([aria-pressed=true])>span:last-child{display:none}.bwDirectory .feature .spot-summary{max-width:64cqw}.bwDirectory .feature .spot-copy strong{max-width:92cqw}.bwDirectory .feature .spot-art{opacity:.55}.bwDirectory .bwHead .bwTools{margin-left:0}.bwDirectory .feature .spot-play{bottom:6px}}
-.bwRow{position:relative;gap:4px}
-.bwMore{position:absolute;right:66px;background:var(--dsw-alias-bg-layer-2);box-shadow:0 0 0 3px var(--dsw-alias-bg-layer-2);pointer-events:none}
-.bwRow:is(:hover,:focus-within) .bwMore,.bwMore[aria-expanded=true]{pointer-events:auto}
-.bwRow:is(:hover,:focus-within,:has([aria-expanded=true])) .bwInfo{padding-right:28px}
-.bwMore:hover{background:var(--dsw-alias-bg-layer-1)}
-.bwCopy strong{font-size:14px}
-.bwRow{padding-top:12px;padding-bottom:12px}
 .bwGrid{column-gap:clamp(12px,2.1cqw,36px)}
 .bwRow .bwUse{padding:0 8px}
-.bwRow:has(>.bwUse:disabled) .bwMore{right:76px}
-@media(hover:none){.bwMore{position:static;opacity:1;pointer-events:auto}.bwRow:is(:hover,:focus-within) .bwInfo{padding-right:0}}
-.bwRow .bwMore{position:static;flex:none;margin-left:-30px;z-index:1;box-shadow:none;background:transparent}
-.bwRow .bwMore:hover{background:var(--bw-hover)}
-.bwRow:is(:hover,:focus-within,:has([aria-expanded=true])) .bwInfo{padding-right:30px}
-@media(hover:none){.bwRow .bwMore{margin-left:0}.bwRow:is(:hover,:focus-within,:has([aria-expanded=true])) .bwInfo{padding-right:0}}
+.bwDirectory .bwTablist{overflow:auto;min-width:0;max-width:100%;padding-bottom:4px;scrollbar-width:none}
+@container workbench-market (max-width:1010px) and (min-width:621px){.bwGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container workbench-market (max-width:490px){
+ .bwDirectory .bwTablist{gap:14px}
+ .bwDirectory .bwTablist button{font-size:14px}
+ .bwGrid .bwRow{grid-template-columns:38px minmax(0,1fr) auto;column-gap:6px}
+ .bwRow .bwBadge{width:38px;height:38px}
+ .bwRow .bwCardEnd{gap:1px}
+ .bwRow .bwUse{padding:0 6px;min-width:40px}
+}
+@container workbench-market (max-width:330px){
+ .bwGrid .bwRow[data-card=all]{grid-template-rows:26px 21px 36px}
+ .bwRow[data-card=all] :is(.bwTitleLine,.bwDescription){grid-column:2/-1}
+ .bwRow[data-card=all] .bwCardEnd{grid-column:2/-1;grid-row:3;justify-content:flex-end}
+ .bwRow[data-card=all] .bwQuick{margin-right:auto}
+ .bwRow .bwOpenHint{font-size:0}
+}
 
     `
     function ensureStyles() {
@@ -11601,15 +11750,36 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
           install.error && h('details', null, h('summary', null, t('details')), h('pre', { className: 'dshWbInstallDiagnostic' }, install.error))),
         install.pendingBuilds.length > 0 && h('div', null, h('p', null, t('builds')), h('ul', null, ...install.pendingBuilds.map(name => h('li', { key: name }, name))))))
     }
+    function DirectoryActions({entry,tab,layout,canPin,pinned,afterPin,favorite,toggleFavorite,t}){
+      const pin=canPin&&h(PinButton,{item:entry,active:pinned,onToggle:afterPin})
+      const label=t(favorite?'unfavorite':'favorite')
+      const star=h('button',{type:'button',className:'bwStar','data-favorite-id':entry.id,title:label,'aria-pressed':favorite,
+        'aria-label':label+' · '+entry.title,onClick:toggleFavorite},
+        areaGlyph('M12 3l2.73 5.71 6.27.9-4.55 4.47 1.08 6.27L12 17.38l-5.53 2.97 1.08-6.27L3 9.61l6.27-.9Z',16))
+      if(layout==='all'||layout==='title')return h('span',{className:'bwQuick'},pin,star)
+      // The active tab already tells us all of its rows are pinned or saved.
+      const starFirst=tab==='market'||tab==='pinned'
+      const secondary=starFirst?pin:star
+      const reveal=tab==='pinned'||tab==='favorites'||!(starFirst?pinned:favorite)
+      return h('span',{className:'bwQuick'},starFirst?star:pin,secondary&&h('span',{className:reveal?'bwOnDemand':undefined},secondary))
+    }
     function Market({ service }) {
-      const {sidebarPinning}=useSwitchPrefs()
+      const prefs=useSwitchPrefs()
+      const {sidebarPinning,pinTab,cardLayout}=prefs
+      const t=service.ctx.locale.bind(WHALE_NS)
+      const pins=sidebarPinIds(prefs)
       const tourText=useCardLabels(service)
       useHostLocale(service)
       const { state, catalog, categories: marketCategories = [], ready, pending, installing, catalogLoaded, catalogError, catalogRefreshing, checkingUpdates, native, togglingPlugin, removingPlugin, removedWorkbenchIds = [] } = useWorkbench(service)
       const workbenchEnabled = React.useSyncExternalStore(workbenchPreference.subscribe.bind(workbenchPreference), workbenchPreference.getSnapshot.bind(workbenchPreference))
       const [requestedTab, setTab] = React.useState(null)
+      const [removal,setRemoval]=React.useState(null)
       const marketCollections = service.getMarketCollections()
       const marketTabs = service.getMarketTabs().slice().sort((a,b)=>Number(a.id==='favorites')-Number(b.id==='favorites'))
+      if(sidebarPinning&&pinTab&&!marketTabs.some(item=>item.id==='pinned')){
+        const at=marketTabs.findIndex(item=>item.id==='favorites')
+        marketTabs.splice(at<0?marketTabs.length:at,0,{id:'pinned'})
+      }
       const collectionIds = marketTabs.map(collection => collection.id)
       const tab = requestedTab === 'submit' || collectionIds.includes(requestedTab) ? requestedTab : collectionIds[0] || 'market'
       const [search, setSearch] = React.useState('')
@@ -11623,6 +11793,24 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
         }
       })
       const [category, setCategory] = React.useState('all')
+      React.useEffect(()=>{setRemoval(null)},[tab,category,search])
+      React.useEffect(()=>{
+        if(!removal)return
+        const timer=setTimeout(()=>setRemoval(null),5000)
+        return ()=>clearTimeout(timer)
+      },[removal])
+      const undoRemoval=()=>{
+        const {id,index}=removal
+        if(index==null){
+          saveMarketChoice(id,{favorite:true})
+          service.publish()
+        }else if(duoOn(id)&&!sidebarPinIds().includes(id)){
+          const next=sidebarPinIds().slice()
+          next.splice(index,0,id)
+          updateSwitchPrefs({sidebarPins:next})
+        }
+        setRemoval(null)
+      }
       const [sortBy, setSortBy] = React.useState('stars')
       const [detail, setDetail] = React.useState(null)
       const [removing, setRemoving] = React.useState(null)
@@ -11654,11 +11842,18 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       const submissionPrompt = submissionWorkbenchAgentPrompt({ category: chosenCategory, suggestion: categoryIdea })
       const disabled = !ready || pending > 0 || service.blocked
       const added = state.added
-      const favorites = state.favorites || []
       const unavailableEntry = (id) => ({ id, title: id, category: tr('其他'), categoryId: 'other', unavailable: true, description: both('提供此工作台的插件当前未加载。', 'The plugin for this workbench is not loaded.'), loadFailure: both('工作台插件当前未加载。', 'The workbench plugin is not loaded.') })
       const localizedCatalog=duoCatalog(catalog)
       const installedEntries=localizedCatalog.filter(e=>e.installed)
-      const allEntries=localizedCatalog.filter(entry=>tab==='mine'?entry.installed:tab==='favorites'?duoFav(entry.id):tab==='market')
+      const favorites=localizedCatalog.filter(entry=>duoFav(entry.id))
+      const pinnedEntries=pins.map(id=>localizedCatalog.find(entry=>entry.id===id&&duoOn(id))).filter(Boolean)
+      const allEntries=tab==='mine'?installedEntries:tab==='favorites'?favorites:tab==='pinned'?pinnedEntries:tab==='market'?localizedCatalog:[]
+      const tabLabel=collection=>{
+        const count=({mine:installedEntries.length,pinned:pinnedEntries.length,favorites:favorites.length})[collection.id]
+        if(collection.renderLabel)return collection.renderLabel({service,count})
+        const name=collection.label||({market:both('发现','Discover'),mine:tr('已安装'),pinned:t('pinned'),favorites:t('favorite')})[collection.id]
+        return typeof count==='number'?name+' '+count:name
+      }
       const activeCollection = marketCollections.find(collection => collection.id === tab)
       const collectionRenderer = activeCollection?.render
       const defaultControls = activeCollection?.controls !== false
@@ -11666,7 +11861,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       const categories = [{ id: 'all', name: tr('全部') }, ...[...new Set(allEntries.map(categoryKey))].map((id) => ({ id, name: id === 'local' ? tr('本地') : allEntries.find((entry) => categoryKey(entry) === id)?.category || tr('其他') }))]
       // Hidden host controls must not keep filtering the product's default cards.
       const query = defaultControls ? search.toLowerCase().trim() : ''
-      const effectiveCategory = defaultControls ? category : 'all'
+      const effectiveCategory = defaultControls&&categories.some(c=>c.id===category) ? category : 'all'
       const entries = sortMarketEntries(allEntries.filter((entry) => (effectiveCategory === 'all' || categoryKey(entry) === effectiveCategory) && `${entry.title || ''} ${entry.titleEn || ''} ${entry.name || ''} ${entry.description || ''} ${entry.descriptionEn || ''} ${entry.author || ''} ${entry.category || ''} ${entry.categoryNames?.zh || ''}`.toLowerCase().includes(query)), defaultControls ? sortBy : 'stars')
       const displayedEntries = entries.slice(0, visibleCount)
       const hasMore = visibleCount < entries.length
@@ -11695,43 +11890,57 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
         const {id,title,sample}=entry
         const status=duoStatus(id),active=status==='on',live=active&&!sample
         const update=change=>{
-          const settings=demoPrefs()
-          settings[id]={...settings[id],...change}
-          localStorage.setItem(demoMarketKey,JSON.stringify(settings))
+          saveMarketChoice(id,change)
           if(change.status==='none'&&sidebarPinIds().includes(id))toggleSidebarPin(id)
           if(change.status)for(const [sid,val] of service.turns.pins)if(val===id)service.turns.pins.delete(sid)
           if(detailOnly&&((tab==='mine'&&change.status==='none')||(tab==='favorites'&&change.favorite===false)))setDetail(null)
           service.publish()
         }
-        const label=live?'打开':active?'已启用':status==='none'?'安装':'启用'
+        const open=()=>{setDetail(null);service.run(service.open(id))}
+        const label=live?t('openCard'):active?'已启用':status==='none'?'安装':'启用'
         const action=h('button',{type:'button',className:'bwUse '+(live?'open':''),'aria-label':label+' '+title,
           disabled:disabled||active&&sample,title:sample?'模拟安装与启用，无需下载':label+' '+title,
           onClick:()=>{
-            if(live){setDetail(null);service.run(service.open(id));return}
+            if(live){open();return}
             if(!active)update({status:status==='none'?'off':'on'})
           }},label)
         if(detailOnly)return action
         const more=[]
         const add=(id,label,run)=>more.push({id,label,run})
-        add('detail','查看详情',()=>setDetail(id))
-        if(live&&sidebarPinning)add('pin-sidebar',h(SidebarPinLabel,{id}),()=>toggleSidebarPin(id))
+        const favorite=duoFav(id)
+        const toggleFavorite=()=>{
+          if(favorite&&tab==='favorites')setRemoval({id,title})
+          update({favorite:!favorite})
+        }
+        const afterPin=()=>{if(tab==='pinned')setRemoval({id,title,index:pins.indexOf(id)})}
+        add('detail',t('details'),()=>setDetail(id))
+        if(live&&sidebarPinning)add('pin-sidebar',h(SidebarPinLabel,{id}),()=>{toggleSidebarPin(id);afterPin()})
         if(live)add('icon','更换图标',()=>requestIconEdit(entry))
         if(live)add('sidebar',h(SidebarMenuLabel,{id}),()=>toggleEntrySidebar(id))
-        add('favorite',duoFav(id)?'取消收藏':'收藏',()=>update({favorite:!duoFav(id)}))
+        add('favorite',t(favorite?'unfavorite':'favorite'),toggleFavorite)
         if(active&&id!==state.active)add('off','停用',()=>update({status:'off'}))
         if(status!=='none'&&id!==state.active)add('uninstall','卸载',()=>update({status:'none'}))
-        return h('article',{className:'bwRow',key:id,'data-duo':id},
-          h('button',{type:'button',className:'bwInfo',title,'aria-haspopup':'dialog','aria-label':'查看'+title+'详情',onClick:()=>setDetail(id)},
-            h('span',{className:'bwBadge'},h(WhaleIcon,{item:entry})),
-            h('span',{className:'bwCopy'},h('strong',null,title,sample?h('small',{className:'duoDemo'},'示例'):id!==mindId&&extensions.has(id)&&h('small',{className:'duoDemo'},'第三方')),h('span',null,entry.description))),
-          h(MoreActions,{items:more,title}),action)
+        const direct=cardLayout==='card'&&live
+        const inline=cardLayout==='title'||cardLayout==='smart'
+        const quick=cardLayout!=='menu'&&h(DirectoryActions,{entry,tab,layout:cardLayout,canPin:live&&sidebarPinning,
+          pinned:pins.includes(id),afterPin,favorite,toggleFavorite,t})
+        const moreButton=h(MoreActions,{items:more,title})
+        return h('article',{className:'bwRow',key:id,'data-duo':id,'data-card':cardLayout},
+          h('span',{className:'bwBadge'},h(WhaleIcon,{item:entry})),
+          h('div',{className:'bwTitleLine'},
+            h('button',{type:'button',className:'bwInfo',title,'aria-haspopup':direct?undefined:'dialog','data-open':direct||undefined,
+              'aria-label':t(direct?'openCard':'details')+' · '+title,disabled:direct&&disabled,onClick:direct?open:()=>setDetail(id)},
+              h('strong',null,title,sample?h('small',{className:'duoDemo'},t('sample')):id!==mindId&&extensions.has(id)&&h('small',{className:'duoDemo'},t('thirdParty')))),
+            direct&&h('span',{className:'bwOpenHint','aria-hidden':true},t('openCard'),areaGlyph('M6 18 18 6M6 6h12v12',13)),inline&&quick),
+          h('span',{className:'bwDescription',title:entry.description},entry.description),
+          h('div',{className:'bwCardEnd'},!inline&&quick,cardLayout!=='card'&&moreButton,!direct&&action,cardLayout==='card'&&moreButton))
       }
 
       const renderDefault=()=>h(React.Fragment,null,
         h('div',{className:'bwGrid','data-tab':tab},displayedEntries.map(entry=>renderRow(entry)
           ), entries.length === 0 && (tab !== 'market' || (ready && !catalogRefreshing) || catalogLoaded) && h('div', { className: 'dshWbEmpty' }, h('div', null,
-            h('strong', null, tab === 'market' && !catalogLoaded && catalogError ? tr('市场目录暂不可用') : tab === 'favorites' && !search ? tr('还没有收藏工作台') : tab === 'mine' && !search ? tr('还没有安装工作台') : tr('没有找到匹配的工作台')),
-            h('p', { className: 'dshWbMuted' }, tab === 'market' && !catalogLoaded && catalogError ? tr('请重试读取目录，或使用已安装的工作台。') : tab === 'favorites' && !search ? tr('点击工作台旁的更多按钮，选择收藏。') : tab === 'mine' && !search ? tr('在发现页选择一个工作台开始。') : tr('试试其他关键词或分类。'))))),
+            h('strong', null, tab === 'market' && !catalogLoaded && catalogError ? tr('市场目录暂不可用') : tab==='pinned'&&!search?t('pinEmpty'):tab === 'favorites' && !search ? tr('还没有收藏工作台') : tab === 'mine' && !search ? tr('还没有安装工作台') : tr('没有找到匹配的工作台')),
+            h('p', { className: 'dshWbMuted' }, tab === 'market' && !catalogLoaded && catalogError ? tr('请重试读取目录，或使用已安装的工作台。') : tab==='pinned'&&!search?t('pinHelp'):tab === 'favorites' && !search ? tr('点击工作台旁的更多按钮，选择收藏。') : tab === 'mine' && !search ? tr('在发现页选择一个工作台开始。') : tr('试试其他关键词或分类。'))))),
           hasMore && h('div', { className: 'dshWbMoreContainer' },
             h(Button, { className: 'dshWbBtn dshWbMore', onClick: () => setVisibleCount((current) => current + PAGE_SIZE) }, tr('加载更多')),
             h('p', { className: 'dshWbMoreCount' }, isEnglish() ? `Showing ${displayedEntries.length} of ${entries.length}` : `已显示 ${displayedEntries.length} / 共 ${entries.length} 个工作台`))
@@ -11739,7 +11948,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       return h('section', { className: `dshWb dshWbMarket bwDirectory${detail != null || removing != null ? ' dshWbMarketModalOpen' : ''}`, 'aria-label': tr('工作台') },
         h('header',{className:'bwHead','data-window-drag':true},
           tab==='submit'?h('h1',null,tr('制作属于你的工作台')):h('div',{className:'bwTablist',role:'tablist','aria-label':tr('工作台集合')},
-            ...marketTabs.map(collection => h(Button, { key: collection.id, id: `dsh-workbench-${collection.id}-tab`, role: 'tab', tabIndex: tab === collection.id ? 0 : -1, 'aria-selected': tab === collection.id, 'aria-controls': `dsh-workbench-${collection.id}-panel`, onKeyDown: navigateCollections, onClick: () => selectCollection(collection.id) }, collection.renderLabel ? collection.renderLabel({ service, count: collection.id === 'favorites' ? favorites.length : collection.id === 'mine' ? installedEntries.length : undefined }) : collection.label || (collection.id === 'market' ? both('发现','Discover') : collection.id === 'favorites' ? `${both('收藏','Favorites')}` : `${tr('已安装')} ${installedEntries.length}`)))),
+            ...marketTabs.map(collection => h(Button, { key: collection.id, id: `dsh-workbench-${collection.id}-tab`, role: 'tab', tabIndex: tab === collection.id ? 0 : -1, 'aria-selected': tab === collection.id, 'aria-controls': `dsh-workbench-${collection.id}-panel`, onKeyDown: navigateCollections, onClick: () => selectCollection(collection.id) }, tabLabel(collection)))),
           h('div',{className:'bwTools'},
             window.previewUpdates&&h('button',{type:'button',className:'wbCheck','aria-label':'检查更新',title:'检查更新',onClick:()=>window.dispatchEvent(new Event(updateEvent))},refreshGlyph(),h('span',null,'检查更新')),
             h('button',{type:'button',className:'wbTourReplay',onClick:()=>window.dispatchEvent(new Event('dsh:tour'))},
@@ -11749,7 +11958,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
         h(Notice,{service,showCatalogStatus:true}),
         tab==='market'&&!query&&defaultControls&&h(Highlights,{list:allEntries,freeze:!!detail||!!removing,choose:e=>setDetail(e.catalogId||e.id)}),
         tab!=='submit'&&defaultControls&&h('div',{className:'bwFilter'},
-          h('div',{className:'bwCategories'},...categories.map(c=>h('button',{key:c.id,type:'button','aria-pressed':category===c.id,onClick:()=>setCategory(c.id)},c.id==='all'&&tab==='market'?both('推荐','All'):c.name))),
+          h('div',{className:'bwCategories'},...categories.map(c=>h('button',{key:c.id,type:'button','aria-pressed':effectiveCategory===c.id,onClick:()=>setCategory(c.id)},c.id==='all'&&tab==='market'?both('推荐','All'):c.name))),
           h('div',{className:'dshWbBrowseTools'},
 
             h('label', { className: 'dshWbSort' }, h('select', { 'aria-label': tr('工作台排序方式'), value: sortBy, onChange: (event) => { setSortBy(event.target.value); setVisibleCount(PAGE_SIZE) } },
@@ -11790,6 +11999,9 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
         tab !== 'submit' && h('section', { id: `dsh-workbench-${tab}-panel`, role: 'tabpanel', 'aria-labelledby': `dsh-workbench-${tab}-tab`, tabIndex: 0 },
           collectionRenderer ? collectionRenderer({ service, renderDefault, search }) : renderDefault()),
         replacing && h(ConfirmMarketUpdate, { entry: replacing.entry, risk: replacing.risk, disabled: !!installing, onCancel: () => setReplacing(null), onConfirm: () => { service.run(service.installFromMarket(replacing.entry.catalogId || replacing.entry.id, { confirmedReplacement: true })); setReplacing(null) } }),
+        removal&&!detail&&h('div',{className:'bwRemoval',role:'status'},
+          h('span',null,t(removal.index==null?'unstarred':'unpinned')+' · '+removal.title),
+          h('button',{type:'button',onClick:undoRemoval},t('undoRemoval'))),
         detail != null && h(DetailModal, { entry: selected, action:selected&&renderRow(selected,true), onClose: () => setDetail(null) }),
         removing != null && h(ConfirmRemoveModal, { entry: removingEntry, disabled: disabled || !!installing || !!removingPlugin, onCancel: () => setRemoving(null), uninstall: !removingStale && !removingEntry?.unavailable && !!service.marketInstallFor(removing), nativeUninstall: !removingStale && !removingEntry?.unavailable && !service.marketInstallFor(removing), recordOnly: !!removingStale || !!removingEntry?.unavailable, onConfirm: () => service.run((removingEntry?.unavailable ? service.clearUnavailableRecord(removing) : removingStale ? service.removeStaleWorkbenchRecord(removing) : service.removeWorkbench(removing)).then(() => setRemoving(null))) }))
     }

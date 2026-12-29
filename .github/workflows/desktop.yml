@@ -89,6 +89,8 @@ jobs:
           DSH_SAMPLE_NO_KEY: "1"
       - run: node tests/run.mjs tour
       - run: node tests/run.mjs updates
+      - name: Verify sidebar layouts, favorites and preference migration
+        run: node tests/run.mjs pin-layout
       - name: Local provider and cards
         if: runner.os == 'Windows'
         shell: pwsh
