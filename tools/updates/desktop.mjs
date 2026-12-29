@@ -21,7 +21,7 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false,re
   const asset=portable?desktopAsset():'DSH-Workbench.zip'
   const download='https://github.com/'+repo+'/releases/latest/download/'+asset
   const mac=portable&&process.platform==='darwin'&&process.arch==='arm64'&&!!current&&!!restart
-  let transfer=null,phase='',percent=0,staged=null,restarting=false
+  let job=null,transfer=null,phase='',percent=0,staged=null,restarting=false
   const messages={
     NETWORK:'网络连接中断。请重试，当前版本可以继续使用。',
     LOCATION:'请将体验版装到可写的「应用程序」文件夹，再从那里打开。',
@@ -74,9 +74,13 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false,re
     }
   }
   // A canceled quit keeps the verified copy ready until the app is closed.
-  if(mac)app.once('will-quit',()=>{
+  // Keep Electron alive for cleanup only when the user quit independently.
+  // Never discard a replacement after the helper has taken ownership of it.
+  if(mac)app.once('will-quit',event=>{
+    if(restarting||(!job&&!staged))return
+    event.preventDefault()
     transfer?.abort()
-    if(!restarting&&staged)void staged.discard()
+    void Promise.resolve(job).then(()=>restarting?null:staged?.discard()).finally(()=>app.quit())
   })
   async function apply(local){
     if(portable||installing||pending||inFlight||!node||(!local&&!available))return
@@ -112,7 +116,10 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false,re
       updateReceipt=null
     }
     if(action==='check')await check()
-    else if(mac&&action==='install')await updateApp()
+    else if(mac&&action==='install'&&!job){
+      job=updateApp()
+      try{await job}finally{job=null}
+    }
     else if(mac&&action==='cancel'&&phase==='download')transfer?.abort()
     else if(action==='install'||action==='local')await apply(action==='local')
     else if(action==='download'&&!installing)await shell.openExternal(download)

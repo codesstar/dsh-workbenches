@@ -94,16 +94,18 @@ export async function prepareMac({root,current,build,progress,signal,request=fet
   const file=join(stage,dmg),candidate=join(stage,product)
   const discard=()=>rm(stage,{recursive:true,force:true}).catch(()=>{})
   try{
+    signal.throwIfAborted()
     const timed=AbortSignal.any([signal,AbortSignal.timeout(1200000)])
     try{await fetchDisk(file,info,progress,timed,request)}
     catch(e){if(e.code==='ENOSPC'||e.message==='UNTRUSTED')throw e;fail('NETWORK')}
     signal.throwIfAborted()
     progress('verify',100)
-    const volume=await mkdtemp(join(tmpdir(),'dsh-preview-volume-'))
+    const volume=await realpath(await mkdtemp(join(tmpdir(),'dsh-preview-volume-')))
     let mounted=false
     try{
       await exec('/usr/bin/hdiutil',['attach','-nobrowse','-noautoopen','-readonly','-mountpoint',volume,file],{timeout:120000})
       mounted=true
+      signal.throwIfAborted()
       await exec('/usr/bin/ditto',[join(volume,product),candidate],{timeout:180000})
     }finally{
       if(mounted)await exec('/usr/bin/hdiutil',['detach',volume],{timeout:40000})
