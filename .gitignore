@@ -31,3 +31,5 @@ node_modules/
 !/build/*.gif
 !/build/*.png
 !/build/*patch.yml
+
+!/build/*.mjs

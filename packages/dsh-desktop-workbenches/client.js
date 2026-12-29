@@ -1818,7 +1818,6 @@ function styleMap(tree){
       const res=await service.request('/api/desktop-workbenches/capabilities',{method:'GET',credentials:'same-origin'})
       if(!res.ok)throw Error('无法读取本机工作台清单')
       const packages=await res.json()
-      service.modelAvailable=res.headers.get('x-dsh-model-available')!=='0'
       for(const app of packages){
         const id='local:'+app.id
         deskProfiles.set(id,{title:app.title,description:app.description,examples:app.examples||[]})
@@ -3022,7 +3021,7 @@ function styleMap(tree){
         tourDraft:"示例已填好",
         tourDraftA:"按回车或点发送。反馈箱会把查询结果放进一张卡片。",
         tourKeep:"你原来的草稿还在。可在新会话试用，或直接预览一张本机卡片。",
-        tourLocal:"这次没有连接模型。仍可预览本机反馈卡片，体验从卡片打开详情。",
+        tourLocal:"可以先预览本机卡片。想用对话，去左下角「设置 → 模型」添加服务，再在会话里选模型。",
         tourWait:"等回复里的卡片",
         tourWaitA:"收到卡片后，点标题就能看原话。只有实际查询或执行才会使用工作台。",
         tourFail:"没看到卡片？可以再发一次示例，或先预览本机反馈。",
@@ -7604,7 +7603,7 @@ return {draft,initial,storageKey}})()
         return ()=>window.removeEventListener(updateEvent,show)
       })
       if(!api)return null
-      const {current,pending,available,installing,checking,error,enabled}=state
+      const {current,pending,available,installing,checking,error,enabled,portable}=state
       const busy=!!(installing||checking)
       const build=available?.build||0,notice=pending?-pending:build
       const title=pending?'第 '+pending+' 版已准备好':installing?'正在准备新版':checking?'正在检查更新':
@@ -7613,7 +7612,7 @@ return {draft,initial,storageKey}})()
       const detail=pending?'保存手上的内容，完全退出体验版，再双击原来的启动文件。会话、草稿和其他本机记录都会保留。':
         installing?'首次准备可能需要几分钟。你可以关掉这个提示继续工作，暂时别退出体验版。':
         checking?'正在查看 GitHub 上的最新版本。':
-        error?state.message||'检查网络，或用浏览器下载更新包。':
+        error?portable?'暂时查不到适合这台电脑的新版。可以稍后重试，或到 GitHub 查看。':state.message||'检查网络，或用浏览器下载更新包。':
         build?available.notes||'更新会在下次打开时生效。':enabled===false?'首次使用请下载 DSH-Workbench.zip，解压后双击启动文件。开发目录不会被替换。':
         '启动时自动检查，之后每六小时检查一次。无需登录 GitHub。'
       const btn=(text,action,primary=false,disabled=false)=>h('button',{type:'button','data-update':action,disabled,className:primary?'wbUpdPrimary':'',onClick:()=>action==='close'?panel.current.close():ask(action)},text)
@@ -7626,14 +7625,14 @@ return {draft,initial,storageKey}})()
             h('button',{'aria-label':'关闭更新',onClick:()=>panel.current.close()},areaGlyph('M6 6L18 18M18 6L6 18',16))),
           h('div',{'aria-live':'polite'},h('strong',null,title),h('p',null,detail)),
           !busy&&!pending&&enabled!==false&&h(React.Fragment,null,
-            build>0&&!error&&h('small',null,'本机记录会保留。更新完成后，下次启动生效。'),
+            build>0&&!error&&h('small',null,portable?'下载后完全退出体验版，安装并打开新版。会话和草稿会保留。':'本机记录会保留。更新完成后，下次启动生效。'),
             h('details',null,h('summary',null,'怎么收到下一版提醒？'),
               h('p',null,'打开体验版就会自动检查。想在没打开时也收到通知，可以在 GitHub 点 Watch → Custom，勾选 Releases 后保存。'),
               btn('去 GitHub 订阅','subscribe'))),
           h('footer',null,
             enabled===false?btn('浏览器下载','download',true):pending||busy?btn(installing?'继续工作':'知道了','close',!busy):
-            h(React.Fragment,null,btn('选择 ZIP','local'),error&&btn('重试','check'),
-              build&&!error?btn('更新到第 '+build+' 版','install',true):error?btn('浏览器下载','download',true):btn('完成','close',true)))))
+            h(React.Fragment,null,portable?!build&&!error&&btn('下载桌面版','download'):btn('选择 ZIP','local'),error&&btn('重试','check'),
+              build&&!error?portable?btn('下载桌面版','download',true):btn('更新到第 '+build+' 版','install',true):error?btn('浏览器下载','download',true):btn('完成','close',true)))))
     }
     function WorkbenchTour({service}){
       const {ready,state,marketOpen}=useWorkbench(service),t=useCardLabels(service)
@@ -7646,6 +7645,15 @@ return {draft,initial,storageKey}})()
       const [anchor,point]=React.useState(null)
       const ticket=React.useRef(null)
       const active=stage!=='off'&&ready&&state.added.includes(fbId)&&workbenchPreference.getSnapshot()
+      // The composer owns model selection. A settings change or a switch to
+      // another session should also update this tour without restarting.
+      const sid=active&&stage==='chat'&&service.currentSession()
+      const directory=sid&&service.ctx.sessions.binding(sid)
+        ?service.ctx.get('modelDirectories')?.directoryFor(sid)?.store:null
+      const offline=!React.useSyncExternalStore(
+        React.useCallback(fn=>directory?.subscribe(fn)||(()=>{}),[directory]),
+        ()=>directory?.getSnapshot().routable===true
+      )
       const stop=React.useCallback(()=>{
         go('off');track(null);point(null)
         topTipSeen=true
@@ -7782,7 +7790,6 @@ return {draft,initial,storageKey}})()
       const visitMarket=()=>{if(!marketOpen)service.showMarket();go('open')}
       const preview=()=>{track({sid:service.currentSession(),rpc:'local-preview'});go('local')}
       const back=()=>service.run(service.openNative())
-      const offline=service.modelAvailable===false
       const menu=anchor?.dataset.target==='chat'
       const steps={
         home:[1,'tour1','tour1a','tourLook',visitMarket],

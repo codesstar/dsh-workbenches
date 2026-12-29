@@ -100,7 +100,7 @@ export function apply(ctx, config) {
     }
   })
   ctx.connection.fetch.register({path:'/api/desktop-workbenches/capabilities',methods:['GET'],requestBody:'buffered',
-    async fetch(){return Response.json(Array.from(registry.apps.values()),{headers:{'cache-control':'no-store','x-dsh-model-available':process.env.BISHENG_API_KEY?'1':'0'}})}
+    async fetch(){return Response.json(Array.from(registry.apps.values()),{headers:{'cache-control':'no-store'}})}
   })
   api('linked-turn',({sessionId:sid,requestId:rpc,key,ids,focus,prior,editor})=>{
     const id=keyFor(sid,rpc)

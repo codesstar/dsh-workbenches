@@ -6,14 +6,13 @@ import {fileURLToPath,pathToFileURL} from 'node:url'
 import {join} from 'node:path'
 import {installed,selected} from './updates/channel.mjs'
 import {fingerprint, stamp} from './prepare.mjs'
+import {profileName as profile,seedProfile} from './desktop/profile.mjs'
 import {discover} from '../packages/dsh-desktop-workbenches/registry.mjs'
 
 const root=fs.realpathSync(fileURLToPath(new URL('../',import.meta.url)))
 const args=process.argv.slice(2)
 const mac=process.platform==='darwin',win=process.platform==='win32'
-const profile='dsh-four-preview-lab'
 const appData=mac?join(homedir(),'Library','Application Support'):win?process.env.APPDATA:(process.env.XDG_CONFIG_HOME||join(homedir(),'.config'))
-const home=join(appData,profile,'harness')
 const require=createRequire(import.meta.url)
 process.chdir(root)
 const [major,minor]=process.versions.node.split('.').map(Number)
@@ -32,7 +31,6 @@ if(!args.includes('--check')&&!args.includes('--original')){
     process.exit(0)
   }
 }
-const key=process.env.BISHENG_API_KEY?.trim()
 delete process.env.BISHENG_API_KEY
 if(!fs.existsSync(stamp)||fs.readFileSync(stamp,'utf8')!==fingerprint()||!fs.existsSync('node_modules/electron/path.txt')){
   console.log('首次启动需要下载运行环境。请保持联网，等窗口打开。')
@@ -53,46 +51,16 @@ const exe=require('electron')
 if(!fs.existsSync(exe))throw Error('Electron 尚未下载完成。请重新执行 npm ci --ignore-scripts 和 node tools/prepare.mjs。')
 console.log('工作台就绪  '+[...apps.values()].map(a=>a.title).join('、'))
 if(args.includes('--check'))process.exit(0)
-function writeOnce(file,data){
-  try{fs.writeFileSync(file,data,{flag:'wx',mode:0o600})}
-  catch(e){if(e.code!=='EEXIST')throw e}
-}
-async function ask(){
-  if(!process.stdin.isTTY||args.includes('--offline'))return ''
-  console.log('对话需要你自己的毕昇 API Key。粘贴后按回车，屏幕不会显示密钥。')
-  console.log('这里只用一次，不写进仓库或配置。直接按回车可跳过，仅浏览和手动操作。')
-  const input=process.stdin
-  let value=''
-  return new Promise(resolve=>{
-    function end(s){input.off('data',read);input.setRawMode(false);input.pause();process.stdout.write('\n');resolve(s)}
-    function read(data){
-      for(const char of data){
-        if(char==='\u0003'){end('');process.exit(130)}
-        if(char==='\n'||char==='\r'){end(value.trim());return}
-        if(char==='\u007f'||char==='\b')value=value.slice(0,-1)
-        else if(char>=' '&&value.length<2048)value+=char
-      }
-    }
-    input.setRawMode(true);input.setEncoding('utf8');input.resume();input.on('data',read)
-  })
-}
-const secret=args.includes('--offline')?'':(key||await ask())
-const dir=join(home,'profiles','desktop')
-fs.mkdirSync(dir,{recursive:true,mode:0o700})
-writeOnce(join(home,'..','window-state.json'),JSON.stringify({width:1440,height:890}))
-writeOnce(join(home,'.web-import-decision.json'),JSON.stringify({decision:'skipped',at:new Date().toISOString()}))
-writeOnce(join(dir,'cordis.patch.yml'),fs.readFileSync('template.yml'))
+seedProfile(join(appData,profile),root)
 const env={DSH_DEV_PROFILE:profile,DSH_DEV_MOBILE_PORT:'43719',DSH_VIRTUAL_LAB_START:'history-preview',DSH_PERMISSION_MODE:'read-only',LANG:'zh_CN.UTF-8'}
 for(const k of ['HOME','PATH','USER','LOGNAME','TMPDIR','APPDATA','LOCALAPPDATA','USERPROFILE','SystemRoot','ComSpec','PATHEXT','TEMP','TMP','HOMEDRIVE','HOMEPATH','USERNAME','ProgramFiles','ProgramData','WINDIR','SystemDrive','XDG_CONFIG_HOME','XDG_RUNTIME_DIR','DISPLAY','WAYLAND_DISPLAY','DBUS_SESSION_BUS_ADDRESS','XAUTHORITY']){
   if(process.env[k])env[k]=process.env[k]
 }
 env.DSH_PREVIEW_NODE=process.execPath
 if(args.includes('--offline'))env.DSH_PREVIEW_OFFLINE='1'
-if(secret)env.BISHENG_API_KEY=secret
-else console.log('未提供模型密钥。会话无法生成回复，四个工作台可以手动体验。')
 const child=spawn(exe,[root,'--lang=zh-CN',...(mac?['-AppleLanguages','(zh-Hans)']:[]),'--dsh-native-language-attempt=zh'],{cwd:root,env,stdio:'ignore',detached:true})
 await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve)})
 const status=await Promise.race([new Promise(r=>child.once('exit',r)),new Promise(r=>setTimeout(()=>r(null),3500))])
 if(status)throw Error('体验版未能启动，请查看系统是否支持当前 Electron 版本。')
 child.unref()
-console.log('已请求打开 DSH 四工作台体验版。')
+console.log('已请求打开 DSH Desktop 体验版。下次从解压目录的启动文件进入，请勿单独打开 Electron。')

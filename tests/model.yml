@@ -1,0 +1,28 @@
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      fixture:
+        displayName: 本地测试
+        apiKeyEnv: PREVIEW_TEST_KEY
+        api: openai-responses
+        baseURL: http://example.invalid/fixture
+        models:
+          - id: demo-text-image
+            name: Test model
+            input: [text, image]
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              max: max
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: fixture
+    model: demo-text-image
+    reasoningEffort: low
+- id: locale
+  name: "@deepseek-ai/dsh-client-locale"
+  config:
+    preference: zh

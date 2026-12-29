@@ -1,3 +1,4 @@
+import { productionLayout, portable, prepareDesktop } from "../../tools/desktop/boot.mjs";
 import { ipcMain, dialog, app, net, protocol, powerMonitor, BrowserWindow, session, systemPreferences, shell, nativeTheme, WebContentsView, screen, Menu, Tray } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { promisify, parseEnv, inspect } from "node:util";
@@ -8955,7 +8956,7 @@ function initializeDesktopService(options = {}) {
   const adapter = desktopPlatformAdapter(process.platform);
   const enableUpdates = adapter?.officialUpdates === true;
   const enableDiagnostics = adapter?.officialDiagnostics === true;
-  if (!app.isPackaged || !enableUpdates && !enableDiagnostics || updateServiceFailure) return;
+  if (!productionLayout || !enableUpdates && !enableDiagnostics || updateServiceFailure) return;
   try {
     if (!service) service = openDesktopService();
     if (!enableDiagnostics || desktopDiagnostics || !service) return;
@@ -13434,7 +13435,7 @@ function applicationRollback() {
     version: app.getVersion(),
     platform: process.platform,
     arch: process.arch,
-    packaged: app.isPackaged
+    packaged: productionLayout
   });
 }
 function getUpdateStatus() {
@@ -13749,7 +13750,7 @@ function checkAfterResume() {
   if (shouldCheckAfterResume(lastCheckedAt)) void checkForUpdates();
 }
 function supportsUpdates() {
-  return supportsAutoUpdates(app.isPackaged, process.platform);
+  return supportsAutoUpdates(productionLayout, process.platform);
 }
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
@@ -23158,16 +23159,16 @@ function readDesktopPackageMetadata() {
   }
 }
 function desktopDevelopmentBuild(metadata = readDesktopPackageMetadata()) {
-  if (!app.isPackaged) return true;
+  if (!productionLayout) return true;
   return typeof metadata === "object" && metadata !== null && metadata.dshDesktopChannel === "development";
 }
 let desktopIdentityConfigured = false;
 function configureDesktopIdentity() {
   // Windows resolves appData via the OS even when APPDATA is scoped to a test.
   // Keep the smoke test's profile, model fixture and window in one temp root.
-  const disposable = !app.isPackaged && process.platform === "win32" && /^dsh-virtual-qa-[a-f0-9-]+$/.test(process.env.DSH_DEV_PROFILE || "");
+  const disposable = !productionLayout && process.platform === "win32" && /^dsh-virtual-qa-[a-f0-9-]+$/.test(process.env.DSH_DEV_PROFILE || "");
   const dataRoot = disposable && process.env.APPDATA || app.getPath("appData");
-  const identity2 = resolveDesktopIdentity(readDesktopPackageMetadata(), app.isPackaged, dataRoot);
+  const identity2 = resolveDesktopIdentity(readDesktopPackageMetadata(), productionLayout, dataRoot);
   app.setName(identity2.name);
   app.setPath("userData", identity2.userData);
   desktopIdentityConfigured = true;
@@ -23305,7 +23306,7 @@ function exitSafeMode() {
   app.quit();
 }
 function packagedPagePath(name) {
-  if (app.isPackaged) return join(process.resourcesPath, name);
+  if (productionLayout) return join(process.resourcesPath, name);
   const fromApp = join(app.getAppPath(), "build", name);
   if (existsSync(fromApp)) return fromApp;
   return fileURLToPath(new URL(`../../build/${name}`, import.meta.url));
@@ -23503,6 +23504,7 @@ async function main() {
   const platform2 = adapter.platform;
   try {
     configureDesktopIdentity();
+    prepareDesktop();
     app.setAppLogsPath();
     applyPersistedGpuFallback(app.getPath("userData"), app.commandLine, () => {
       app.disableHardwareAcceleration();
@@ -23514,7 +23516,7 @@ async function main() {
     app.on("second-instance", () => {
       focusExistingInstance();
     });
-    if (app.isPackaged) {
+    if (productionLayout) {
       initializeDesktopService({ getExitContext: () => readGpuExitContext() });
     }
   } catch (error) {
@@ -23574,7 +23576,9 @@ async function main() {
     }
   }
   const loginShellAbort = new AbortController();
-  const loginShell = readDesktopLoginShellEnvironment(
+  const loginShell = /^dsh-virtual-qa-[a-f0-9-]+$/.test(process.env.DSH_DEV_PROFILE ?? "")
+    ? Promise.resolve({ environment: { ...process.env }, failures: [] })
+    : readDesktopLoginShellEnvironment(
     process.env,
     resolveDesktopLoginShellConfig(process.env),
     { signal: loginShellAbort.signal }
@@ -23679,7 +23683,7 @@ async function main() {
   const primaryRuntime = resolvePrimaryRuntime(
     app.getAppPath(),
     process.resourcesPath,
-    app.isPackaged,
+    productionLayout,
     process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR
   );
   const preload = fileURLToPath(new URL("../preload/app.cjs", import.meta.url));
@@ -23692,9 +23696,9 @@ async function main() {
       harnessLog.notePluginWarning(details.level, details.message);
     }
   });
-  if (!app.isPackaged && /^(?:dsh-four-preview-lab|dsh-virtual-qa-[a-f0-9-]+)$/.test(process.env.DSH_DEV_PROFILE || "")) {
+  if (!productionLayout && /^(?:dsh-four-preview-lab|dsh-virtual-qa-[a-f0-9-]+)$/.test(process.env.DSH_DEV_PROFILE || "")) {
     const { attachUpdates } = await import("../../tools/updates/desktop.mjs");
-    attachUpdates({ app, window, ipcMain, dialog, shell });
+    attachUpdates({ app, window, ipcMain, dialog, shell, portable });
   }
   desktopWindow = window;
   let stopRecoveredHost = async () => {
@@ -23763,7 +23767,7 @@ async function main() {
   };
   const refreshWindowsTray = () => {
     if (process.platform !== "win32") return;
-    const icon = packagedPagePath(app.isPackaged ? "icon.png" : "app-icon.png");
+    const icon = packagedPagePath(productionLayout ? "icon.png" : "app-icon.png");
     if (!existsSync(icon)) return;
     if (windowsTray === void 0 || windowsTray.isDestroyed()) {
       windowsTray = new Tray(icon);
@@ -24062,8 +24066,6 @@ async function main() {
       profile: safeMode ? SAFE_MODE_PROFILE : "desktop",
       environment: {
         ...hostEnvironment,
-        NO_PROXY: [hostEnvironment.NO_PROXY, hostEnvironment.no_proxy, "bisheng.dataelem.com"].filter(Boolean).join(","),
-        no_proxy: [hostEnvironment.NO_PROXY, hostEnvironment.no_proxy, "bisheng.dataelem.com"].filter(Boolean).join(","),
         ...safeMode ? {} : readDesktopProductEnvironment(),
         DSH_DESKTOP_PRODUCT_NAME: app.getName(),
         DSH_CLIENT_VERSION: app.getVersion(),
@@ -24270,7 +24272,7 @@ async function main() {
     tunnelLog: (message2) => {
       console.warn(message2);
     },
-    port: desktopMobilePort(app.isPackaged && !desktopDevelopmentBuild()),
+    port: desktopMobilePort(productionLayout && !desktopDevelopmentBuild()),
     onReconnectRequested: () => {
       void openMobilePairing2("reconnect").catch((error) => {
         console.error(error);
@@ -24649,7 +24651,7 @@ async function main() {
   let quitCleanupComplete = false;
   let installingUpdate = false;
   let hostReady = false;
-  if (app.isPackaged) {
+  if (productionLayout) {
     startUpdateManager({
       canCheckAutomatically: () => hostReady && !quitting && !safeMode,
       prepareToInstall: async () => {

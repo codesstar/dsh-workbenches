@@ -20,7 +20,8 @@ fs.mkdirSync(path.join(home,'profiles/desktop'),{recursive:true})
 fs.writeFileSync(path.join(home,'../window-state.json'),JSON.stringify({width:1580,height:900}))
 fs.writeFileSync(path.join(home,'.web-import-decision.json'),JSON.stringify({decision:'skipped',at:new Date().toISOString()}))
 fs.copyFileSync(path.join(dir,'template.yml'),path.join(home,'profiles/desktop/cordis.patch.yml'))
-const exe=electron
+const desktop=process.env.DSH_TEST_DESKTOP
+const exe=desktop||electron
 const env={DSH_DEV_PROFILE:profile,DSH_DEV_MOBILE_PORT:'43562',CFFIXED_USER_HOME:temp,PATH:'/usr/bin:/bin:/usr/sbin:/sbin',LANG:'zh_CN.UTF-8',TMPDIR:temp+'/',USER:process.env.USER,LOGNAME:process.env.LOGNAME,HOME:temp}
 if(win){
  for(const k of ['SystemRoot','ComSpec','PATHEXT','PATH','HOMEDRIVE','HOMEPATH','USERNAME','ProgramFiles','ProgramData','WINDIR','SystemDrive']){
@@ -32,18 +33,21 @@ env.DSH_PERMISSION_MODE='read-only'
 env.DSH_DEV_MOBILE_PORT=String(44000+process.pid%3800)
 env.DSH_VIRTUAL_LAB_START='history-preview'
 if(process.env.DSH_SAMPLE_NO_KEY==='1'){
- if(!['quick','smoke','tour'].includes(process.argv[2]))throw Error('No-key runs are for local-only tests')
+ if(!['quick','smoke','tour','settings'].includes(process.argv[2]))throw Error('No-key runs are for local-only tests')
 }else if(process.env.DSH_SAMPLE_MODEL==='1'){
- if(process.env.DSH_SAMPLE_MODEL!=='1'||!process.env.BISHENG_API_KEY)throw Error('需要单独启用示例稿模型测试')
- env.BISHENG_API_KEY=process.env.BISHENG_API_KEY
- env.HOME=temp
+ // Optional live tests explicitly opt into a developer-owned, external profile.
+ if(!process.env.DSH_TEST_MODEL_CONFIG)throw Error('需要单独提供测试配置文件')
+ const config=fs.readFileSync(process.env.DSH_TEST_MODEL_CONFIG,'utf8')
+ if(!config.includes('apiKeyEnv: PREVIEW_TEST_KEY')||!process.env.PREVIEW_TEST_KEY)throw Error('请在测试配置中使用 PREVIEW_TEST_KEY')
+ fs.writeFileSync(path.join(home,'profiles/desktop/cordis.patch.yml'),config)
+ env.PREVIEW_TEST_KEY=process.env.PREVIEW_TEST_KEY
 }else{
  const url=await (await import('./stream.mjs')).provider((await import('./fixture.mjs')).reply)
  const file=path.join(home,'profiles/desktop/cordis.patch.yml')
- const local=fs.readFileSync(file,'utf8').replace('https://bisheng.dataelem.com/modelapi/v1',url)
+ const local=fs.readFileSync(path.join(dir,'tests/model.yml'),'utf8').replace('http://example.invalid/fixture',url)
  if(!local.includes(url)||local.includes('https://'))throw Error('必须用本机模拟端点')
  fs.writeFileSync(file,local)
- env.BISHENG_API_KEY='local-qa-only'
+ env.PREVIEW_TEST_KEY='local-qa-only'
 }
 if(process.argv[2]==='updates'){
   env.DSH_PREVIEW_NODE=process.execPath
@@ -51,7 +55,10 @@ if(process.argv[2]==='updates'){
   env.GH_CONFIG_DIR=path.join(temp,'empty-gh')
   env.PATH=env.PATH.split(path.delimiter).filter(dir=>!/GitHub CLI/i.test(dir)).join(path.delimiter)
 }
-const proc=spawn(exe,[runtime,'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--lang=zh-CN',...(win?[]:['-AppleLanguages','(zh-Hans)']),'--dsh-native-language-attempt=zh'],{cwd:temp,env,stdio:['ignore','ignore','pipe']})
+if(desktop && process.env.DSH_SAMPLE_NO_KEY==='1'){
+  fs.rmSync(path.join(appData,profile),{recursive:true})
+}
+const proc=spawn(exe,[...(desktop?[]:[runtime]),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--lang=zh-CN',...(win?[]:['-AppleLanguages','(zh-Hans)']),'--dsh-native-language-attempt=zh'],{cwd:temp,env,stdio:['ignore','ignore','pipe']})
 console.log('QA',profile,temp,proc.pid)
 let endpoint,b,p
 const errors=[]
@@ -62,7 +69,7 @@ proc.stderr.on('data',data=>{
 })
 const snap=async name=>{await wait(350);await p.screenshot({path:path.join(out,name+'.png'),scale:'css'})}
 try{
- for(let i=0;i<115&&!endpoint&&proc.exitCode===null;i++)await wait(180)
+ for(let i=0;i<260&&!endpoint&&proc.exitCode===null;i++)await wait(180)
  if(!endpoint)throw Error('QA startup failed')
  b=await chromium.connectOverCDP(endpoint)
  const ctx=b.contexts()[0]
@@ -74,12 +81,17 @@ try{
    if((['error','warning'].includes(m.type())||/Virtual Lab|Error|workbenches|registration/.test(m.text()))&&!/favicon/.test(m.text()))console.log('log',m.text().slice(0,180))
  })
  for(let i=0;i<125;i++){
+   if(proc.exitCode!==null)throw Error('桌面程序在加载会话前退出 '+proc.exitCode)
    p=ctx.pages().find(x=>x.url().startsWith('dsh-app://app'))||ctx.pages()[0]
    const anchor=process.argv[2]==='updates'?'.dshWbWorkbenchHome':'.bwDirectory'
    if(p&&await p.locator(anchor).first().isVisible().catch(()=>false))break
    await wait(240)
  }
  if(!p)throw Error('window')
+ if(desktop){
+   if(!p.url().startsWith('dsh-app://app/'))throw Error('没有打开 DSH Desktop')
+   if(!fs.existsSync(path.join(home,'profiles/desktop/cordis.patch.yml')))throw Error('未生成独立体验数据')
+ }
  p.setDefaultTimeout(7800)
  await wait(1400)
  console.log("installed", await p.locator(".bwRow .bwUse.open").count())

@@ -2,33 +2,36 @@ import {join} from 'node:path'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {installed,repo,selected} from './channel.mjs'
+import {desktopAsset} from '../desktop/profile.mjs'
 import {codes,latest,trimRuntimes} from './install.mjs'
 
 const execute=promisify(execFile)
 const name='dsh-preview:updates'
 const links={
-  download:'https://github.com/'+repo+'/releases/latest/download/DSH-Workbench.zip',
   subscribe:'https://github.com/'+repo
 }
 
-export function attachUpdates({app,window,ipcMain,dialog,shell}){
+export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false}){
   const root=app.getAppPath()
   const store=join(app.getPath('userData'),'trial-updates')
   const current=installed(root)?.build||0
   const node=(current||process.env.DSH_DEV_PROFILE?.startsWith('dsh-virtual-qa-'))?process.env.DSH_PREVIEW_NODE:null
+  const enabled=portable?!!current:!!node
+  const asset=portable?desktopAsset():'DSH-Workbench.zip'
+  const download='https://github.com/'+repo+'/releases/latest/download/'+asset
   let cleaned=false
   let pending=0,available=null,inFlight=null,installing=false,error=null,checked=false
-  try{pending=selected(store,current)?.build||0}catch{}
-  const state=()=>({current,pending,available,checking:!!inFlight,installing,error,message:codes[error],checked,enabled:!!node})
+  if(!portable)try{pending=selected(store,current)?.build||0}catch{}
+  const state=()=>({current,pending,available,checking:!!inFlight,installing,error,message:codes[error],checked,enabled,portable})
   const notify=()=>{
     if(!window.isDestroyed()&&window.webContents.getURL().startsWith('dsh-app://app/'))
       window.webContents.send(name,state())
   }
   function check(){
-    if(installing||pending||!node)return
+    if(installing||pending||!enabled)return
     if(!inFlight){
       error=null
-      inFlight=latest().then(info=>{
+      inFlight=latest(undefined,portable?asset:undefined).then(info=>{
         available=info.build>current?info:null
         checked=true
       }).catch(()=>{error='NETWORK'})
@@ -38,7 +41,7 @@ export function attachUpdates({app,window,ipcMain,dialog,shell}){
     return inFlight
   }
   async function apply(local){
-    if(installing||pending||inFlight||!node||(!local&&!available))return
+    if(portable||installing||pending||inFlight||!node||(!local&&!available))return
     installing=true
     error=null
     notify()
@@ -62,17 +65,18 @@ export function attachUpdates({app,window,ipcMain,dialog,shell}){
   ipcMain.handle(name,async(event,action)=>{
     if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||
        !event.senderFrame?.url.startsWith('dsh-app://app/'))throw Error('Unavailable')
-    if(action==='state'&&current&&!cleaned){
+    if(!portable&&action==='state'&&current&&!cleaned){
       cleaned=true
       setTimeout(()=>void trimRuntimes(store,root).catch(()=>{}),16000).unref()
     }
     if(action==='check')await check()
     else if(action==='install'||action==='local')await apply(action==='local')
+    else if(action==='download')await shell.openExternal(download)
     else if(Object.hasOwn(links,action))await shell.openExternal(links[action])
     return state()
   })
   let start,timer
-  if(current&&node&&process.env.DSH_PREVIEW_OFFLINE!=='1'){
+  if(current&&enabled&&process.env.DSH_PREVIEW_OFFLINE!=='1'){
     start=setTimeout(check,12000)
     timer=setInterval(check,6*60*60*1000)
   }

@@ -1,0 +1,114 @@
+name: DSH Desktop installers
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Signed release draft tag
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'codesstar/dsh-workbenches' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            package: DSH-Desktop-mac-arm64.dmg
+          - runner: macos-15-intel
+            package: DSH-Desktop-mac-x64.dmg
+          - runner: windows-latest
+            package: DSH-Desktop-win-x64-Setup.exe
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      npm_config_replace_registry_host: always
+      npm_config_registry: https://registry.npmjs.org
+      RELEASE_TAG: ${{ inputs.tag }}
+      ASSET: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Verify public inventory and architecture
+        run: node --input-type=module -e "import {installed,verifyTree} from './tools/updates/channel.mjs';import {desktopAsset} from './tools/desktop/profile.mjs';const info=installed('.');verifyTree('.',info);if(process.env.RELEASE_TAG!=='preview-'+info.build||process.env.ASSET!==desktopAsset())process.exit(1)"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+      - run: node tools/launch.mjs --check
+      - run: node --test tests/registry.test.mjs tests/updates.test.mjs
+      - run: node tools/desktop/build.mjs .qa/native
+      - name: Mount the disk image and copy the app like Finder
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          vol="$RUNNER_TEMP/mount"
+          target="$RUNNER_TEMP/Installed Desktop.app"
+          mkdir -p "$vol"
+          hdiutil attach -nobrowse -readonly -mountpoint "$vol" ".qa/native/$ASSET"
+          trap 'hdiutil detach "$vol"' EXIT
+          test "$(readlink "$vol/Applications")" = /Applications
+          ditto "$vol/DSH Desktop Preview.app" "$target"
+          codesign --verify --strict --deep "$target"
+          echo "DSH_TEST_DESKTOP=$target/Contents/MacOS/DSH Desktop Preview" >> "$GITHUB_ENV"
+      - name: Run the actual per-user installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path '.qa/native' $env:ASSET
+          $process = Start-Process $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Setup failed $($process.ExitCode)" }
+          $binary = Join-Path $env:LOCALAPPDATA 'Programs\DSH Desktop Preview\DSH Desktop Preview.exe'
+          if (!(Test-Path $binary)) { throw "Missing installed app" }
+          "DSH_TEST_DESKTOP=$binary" >> $env:GITHUB_ENV
+      - run: node tests/run.mjs settings
+        env:
+          DSH_SAMPLE_NO_KEY: "1"
+      - run: node tests/run.mjs tour
+        env:
+          DSH_SAMPLE_NO_KEY: "1"
+      - run: node tests/run.mjs tour
+      - run: node tests/run.mjs updates
+      - uses: actions/upload-artifact@v4
+        with:
+          path: .qa/native/${{ matrix.package }}
+          name: ${{ matrix.package }}
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+  upload:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: installers
+      - name: Attach tested installers to matching draft only
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^preview-[0-9]+$ ]]
+          test "$(gh release view "$TAG" --json isDraft,targetCommitish --jq 'select(.isDraft==true) | .targetCommitish')" = "$GITHUB_SHA"
+          cd installers
+          files=(DSH-Desktop-mac-arm64.dmg DSH-Desktop-mac-x64.dmg DSH-Desktop-win-x64-Setup.exe)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" "${files[@]}" SHA256SUMS.txt --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | select(.name | startswith("DSH-Desktop-")) | [.digest[7:],.name] | join("  ")' | sort > uploaded.txt
+          diff -u <(sort SHA256SUMS.txt) uploaded.txt

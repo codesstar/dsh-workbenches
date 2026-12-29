@@ -14,7 +14,9 @@ export async function check(t){
     await wait(450)
     await tap('.wbCheck')
     await ui.waitFor()
-    await ui.locator('[data-update=local]').waitFor({timeout:26000})
+    const native=!!process.env.DSH_TEST_DESKTOP
+    await ui.locator(native?'[data-update=download]':'[data-update=local]').waitFor({timeout:26000})
+    if(native)assert.equal(await ui.locator('[data-update=local]').count(),0)
     if(!await ui.locator('details').evaluate(e=>e.open))await ui.locator('summary').click()
     assert.ok(await ui.locator('[data-update=subscribe]').isVisible())
     assert.doesNotMatch(await ui.innerText(),/^0$/m)
@@ -25,5 +27,5 @@ export async function check(t){
     await p.keyboard.press('Escape')
     await ui.waitFor({state:'hidden'})
   }
-  console.log('PASS update panel, public channel, manual ZIP, desktop, 428px')
+  console.log('PASS update panel, public channel, desktop, 428px',process.env.DSH_TEST_DESKTOP?'native bundle':'manual ZIP')
 }

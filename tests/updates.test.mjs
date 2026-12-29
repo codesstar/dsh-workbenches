@@ -92,3 +92,29 @@ test('reject unsafe paths and verify the active build again at launch',async t=>
   assert.throws(()=>selected(input.store,1,publicKey),/INVALID_PACKAGE/)
   assert.equal(await stage({...input,zip:bundle(3)}),3)
 })
+
+test('only offer a native release with an uploaded installer for this machine',async()=>{
+  const {desktopAsset}=await import('../tools/desktop/profile.mjs')
+  const asset=desktopAsset('darwin','arm64')
+  assert.equal(asset,'DSH-Desktop-mac-arm64.dmg')
+  assert.equal(desktopAsset('win32','x64'),'DSH-Desktop-win-x64-Setup.exe')
+  const get=files=>async()=>new Response(JSON.stringify({tag_name:'preview-8',assets:files}))
+  const row={name:asset,state:'uploaded',size:120}
+  assert.equal((await latest(get([row]),asset)).build,8)
+  for(const invalid of [[],[{...row,size:0}],[{...row,state:'new'}],[{...row,name:desktopAsset('darwin','x64')}]]){
+    await assert.rejects(latest(get(invalid),asset),/NETWORK/)
+  }
+})
+test('first boot preserves a custom model and existing window state',async t=>{
+  const {seedProfile}=await import('../tools/desktop/profile.mjs')
+  const folder=await mkdtemp(join(tmpdir(),'preview-profile-'))
+  t.after(()=>rm(folder,{recursive:true,force:true}))
+  const file=join(folder,'harness/profiles/desktop/cordis.patch.yml')
+  seedProfile(folder,'.')
+  assert.doesNotMatch(await readFile(file,'utf8'),/provider|apiKey|model|http:/i)
+  await writeFile(file,'custom')
+  await writeFile(join(folder,'window-state.json'),'my size')
+  seedProfile(folder,'.')
+  assert.equal(await readFile(file,'utf8'),'custom')
+  assert.equal(await readFile(join(folder,'window-state.json'),'utf8'),'my size')
+})
