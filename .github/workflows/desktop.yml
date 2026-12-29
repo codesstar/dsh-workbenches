@@ -17,6 +17,8 @@ jobs:
         include:
           - runner: macos-15
             package: DSH-Desktop-mac-arm64.dmg
+          - runner: windows-2025
+            package: DSH-Desktop-win-x64-Setup.exe
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     env:
@@ -56,16 +58,26 @@ jobs:
           ditto "$vol/DSH Desktop Preview.app" "$target"
           codesign --verify --strict --deep "$target"
           echo "DSH_TEST_DESKTOP=$target/Contents/MacOS/DSH Desktop Preview" >> "$GITHUB_ENV"
-      - name: Run the actual per-user installer
+      - name: Install as a normal user and verify shortcuts
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $installer = Join-Path '.qa/native' $env:ASSET
-          $process = Start-Process $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Setup failed $($process.ExitCode)" }
-          $binary = Join-Path $env:LOCALAPPDATA 'Programs\DSH Desktop Preview\DSH Desktop Preview.exe'
-          if (!(Test-Path $binary)) { throw "Missing installed app" }
+          $installer = (Resolve-Path (Join-Path '.qa/native' $env:ASSET)).Path
+          $p = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG=".qa\setup.log"' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content .qa\setup.log -Tail 20; throw "Setup exit $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\DSH Desktop Preview'
+          $binary = Join-Path $dir 'DSH Desktop Preview.exe'
+          if (!(Test-Path -LiteralPath $binary) -or (Test-Path "$dir\resources\default_app.asar")) { throw 'Invalid installation' }
+          $links = New-Object -ComObject WScript.Shell
+          foreach ($folder in @('DesktopDirectory','Programs')) {
+            $file = Join-Path ([Environment]::GetFolderPath($folder)) 'DSH Desktop Preview.lnk'
+            if (!(Test-Path $file) -or ($links.CreateShortcut($file).TargetPath -ne $binary)) { throw "Broken shortcut $file" }
+          }
+          foreach ($id in 'qingfa','seat','mind','feedback') {
+            if (!(Test-Path "$dir\resources\app\workbenches\$id")) { throw "Missing $id" }
+          }
           "DSH_TEST_DESKTOP=$binary" >> $env:GITHUB_ENV
+          node --input-type=module -e "import {installed,verifyTree} from './tools/updates/channel.mjs'; const root=process.argv[1],r=installed(root);verifyTree(root,r);console.log('Installed version',r.build,'files',r.files.length)" "$dir\resources\app"
       - run: node tests/run.mjs floating
         env:
           DSH_SAMPLE_NO_KEY: "1"
@@ -77,6 +89,30 @@ jobs:
           DSH_SAMPLE_NO_KEY: "1"
       - run: node tests/run.mjs tour
       - run: node tests/run.mjs updates
+      - name: Local provider and cards
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($test in 'library','inbox-list','rename','revise') {
+            node tests/run.mjs $test
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Workbench context and image attachments
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($desk in 'qf','fb','map','seat') {
+            $env:CASE = $desk
+            node tests/run.mjs inside
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Uninstall the test application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $remove = Join-Path (Split-Path $env:DSH_TEST_DESKTOP) 'unins000.exe'
+          $p = Start-Process $remove -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path $env:DSH_TEST_DESKTOP)) { throw "Uninstall exit $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           path: .qa/native/${{ matrix.package }}
@@ -109,7 +145,7 @@ jobs:
             exit 1
           fi
           cd installers
-          files=(DSH-Desktop-mac-arm64.dmg)
+          files=(DSH-Desktop-mac-arm64.dmg DSH-Desktop-win-x64-Setup.exe)
           sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" "${files[@]}" SHA256SUMS.txt --clobber

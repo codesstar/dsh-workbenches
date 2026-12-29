@@ -1,15 +1,16 @@
 # DSH Desktop 体验版
 
-**[下载 Mac 安装包 · Apple 芯片](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Desktop-mac-arm64.dmg)**
+**[下载 Windows x64 安装包](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Desktop-win-x64-Setup.exe)**　 **[下载 Mac 安装包 · Apple 芯片](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Desktop-mac-arm64.dmg)**
 
-打开 DSH Desktop Preview，左侧能看到普通会话、工作台市场和预装的轻发、反馈箱、思维导图、留座。无需安装 Node.js，也不用下载源码。
+打开 DSH Desktop Preview，左侧就能看到普通会话、工作台市场和预装的轻发、反馈箱、思维导图、留座。无需安装 Node.js。
 
 ## 第一次打开
 
-- **Mac**　在苹果菜单点「关于本机」看芯片。双击下载的 DMG，把 DSH Desktop Preview 拖到「应用程序」，再从那里打开。支持 macOS 13 及以上。
-- **对话和看图**　点左下角「设置 → 模型」，选已有服务，或点「添加模型提供商」。保存后回到新会话选模型。发图要选支持图片的模型。暂时没配好也能手动操作工作台。
+- **Windows**　适用于 64 位 Intel 或 AMD 电脑。双击下载的 `DSH-Desktop-win-x64-Setup.exe`，按提示安装。以后从桌面或开始菜单打开 **DSH Desktop Preview**。
+- **Mac**　适用于 Apple 芯片、macOS 13 及以上。双击 DMG，把应用拖到「应用程序」，再从那里打开。
+- **对话和看图**　点「设置 → 模型」添加自己的服务，回到新会话选模型。发图时选支持图片的模型。没配模型也可以操作工作台。
 
-这份体验版独立保存数据，可以和正式版一起用。这次提供的是 Apple 芯片 Mac 安装包，尚未做 Apple 公证。系统可能提示来源未验证。若公司电脑限制安装，请联系管理员。
+体验版与正式版分开保存数据。Windows 安装包未做代码签名，Mac 版未经 Apple 公证，系统可能提示来源未验证。公司电脑若限制安装，请联系管理员。
 
 **跟着蓝框试一次。** 点左侧「工作台」，在「反馈箱」旁点「打开」。右下角的气泡里有「试一试」，可以问这台能帮你做什么。再点顶部「反馈箱」，选「会话」，发一句话。还没配模型时，点「预览本机卡片」就能接着试。
 
@@ -78,13 +79,11 @@
 
 ## 怎么收到下一版
 
-在左侧点 **工作台 → 检查更新**。看到新版本后，点 **更新并重启**。下载、校验、替换和重新打开由体验版完成，会话、草稿和模型设置留在本机。下载中可以取消。没有新版时会显示「已是最新版」。
+点左侧 **工作台 → 检查更新**。启动后也会自动检查，之后每六小时查一次。下载无需登录 GitHub。
 
-- **只看见「下载桌面版」**　你用的是较早的安装版。点它下载新版，完全退出旧体验版，把新应用拖到「应用程序」并选择替换。这一步只需做一次。以后请从「应用程序」打开，别直接在 DMG 里运行。
-- **从 ZIP 启动的旧版**　可以继续点「更新到第 … 版」，完成后退出并双击原来的启动文件。想改用独立客户端时，再装一次上面的 Mac 版。
-- **更新暂时失败**　先继续用当前版本，网络恢复后重新检查。Mac 需要能写入应用所在文件夹，建议留出 3 GB 空间。
-
-启动后会自动检查，之后每六小时查一次。收到「查看更新」提示也能进入同一个窗口，无需登录 GitHub。
+- **Windows**　有新版时点「下载桌面版」。完全退出体验版，运行下载的新版 EXE，按提示安装。原来的会话、草稿和模型设置保留在本机。
+- **Mac**　点「更新并重启」，客户端会下载、校验并安装新版。下载时可以取消。若只看到「下载桌面版」，请退出旧体验版，把新应用拖到「应用程序」替换一次。
+- **从 ZIP 启动的旧版**　点「更新到第 … 版」，完成后退出并双击原来的启动文件。如果想换成独立客户端，请用第一页的安装包。
 
 ## 遇到问题时
 
@@ -95,4 +94,4 @@
 
 请用示例材料。发送的消息、引用、截图会交给你选的模型服务。主动查询还会返回必要信息，如文档名、请求的导图分支、选中的反馈标题和状态、会议时间与主题。每个人的记录保存在自己的电脑上。
 
-[下载图文指南](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Guide.pdf)　[检查步骤和验证范围](docs/verification.md)
+[下载图文指南](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Guide-Windows-Mac.pdf)　[检查步骤和验证范围](docs/verification.md)
