@@ -12,6 +12,30 @@ const links={
   subscribe:'https://github.com/'+repo
 }
 
+// A sleeping Mac or Windows PC can miss the scheduled check. On focus, catch
+// up once without polling GitHub every time the user switches applications.
+export function scheduleChecks(window,check){
+  const hour=60*60*1000
+  let timer,due
+  function schedule(delay){
+    clearTimeout(timer)
+    due=Date.now()+delay
+    timer=setTimeout(run,delay)
+  }
+  function run(){
+    schedule(hour)
+    void check()
+  }
+  const focus=()=>{if(Date.now()>=due)run()}
+  schedule(12000)
+  window.on('focus',focus)
+  window.once('closed',()=>{
+    clearTimeout(timer)
+    window.removeListener('focus',focus)
+  })
+  return ()=>schedule(hour)
+}
+
 export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false,restart,updateReceipt}){
   const root=app.getAppPath()
   const store=join(app.getPath('userData'),'trial-updates')
@@ -104,6 +128,8 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false,re
     }catch{error='PREPARE'}
     finally{installing=false;notify()}
   }
+  const nextCheck=current&&enabled&&process.env.DSH_PREVIEW_OFFLINE!=='1'
+    ?scheduleChecks(window,check):null
   ipcMain.handle(name,async(event,action)=>{
     if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||
        !event.senderFrame?.url.startsWith('dsh-app://app/'))throw Error('Unavailable')
@@ -115,7 +141,7 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false,re
       void acknowledge(root,updateReceipt,current).catch(()=>{})
       updateReceipt=null
     }
-    if(action==='check')await check()
+    if(action==='check'){nextCheck?.();await check()}
     else if(mac&&action==='install'&&!job){
       job=updateApp()
       try{await job}finally{job=null}
@@ -126,10 +152,5 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false,re
     else if(Object.hasOwn(links,action))await shell.openExternal(links[action])
     return state()
   })
-  let start,timer
-  if(current&&enabled&&process.env.DSH_PREVIEW_OFFLINE!=='1'){
-    start=setTimeout(check,12000)
-    timer=setInterval(check,6*60*60*1000)
-  }
-  window.once('closed',()=>{clearTimeout(start);clearInterval(timer);ipcMain.removeHandler(name)})
+  window.once('closed',()=>ipcMain.removeHandler(name))
 }

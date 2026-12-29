@@ -7615,11 +7615,31 @@ return {draft,initial,storageKey}})()
     const visibleElement=selector=>[...document.querySelectorAll(selector)].find(el=>el.getClientRects().length&&
       !el.closest('[hidden],[inert]')&&getComputedStyle(el).visibility!=='hidden')
     const updateEvent='dsh:preview-updates'
+    const reminderKey='dsh.preview.remindLater'
+    const reminderDelay=24*60*60*1000
     const refreshGlyph=()=>areaGlyph('M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6M4 13a8 8 0 0 0 14 4l3-3m0 6v-6h-6',15)
     function PreviewUpdates(){
       const api=window.previewUpdates
       const [state,set]=React.useState({})
-      const [later,defer]=React.useState(0),panel=React.useRef()
+      const panel=React.useRef()
+      const [later,setLater]=React.useState(()=>{
+        try{
+          const saved=JSON.parse(localStorage.getItem(reminderKey))
+          if(saved?.until>Date.now()&&saved.until<=Date.now()+reminderDelay)return saved
+        }catch{}
+        return null
+      })
+      const defer=notice=>{
+        if(!notice)return
+        const reminder={notice,until:Date.now()+reminderDelay}
+        setLater(reminder)
+        try{localStorage.setItem(reminderKey,JSON.stringify(reminder))}catch{}
+      }
+      React.useEffect(()=>{
+        if(!later)return
+        const timer=setTimeout(()=>setLater(null),Math.max(0,later.until-Date.now()))
+        return ()=>clearTimeout(timer)
+      },[later])
       const ask=action=>api.request(action).then(set).catch(()=>set(old=>({...old,error:'NETWORK'})))
       const show=()=>{
         panel.current?.showModal()
@@ -7652,7 +7672,7 @@ return {draft,initial,storageKey}})()
         checking?'正在查看 GitHub 上的最新版本。':
         error?state.message||'暂时无法连接 GitHub，请稍后再试。':
         build?available.notes||'有新版本可用。':enabled===false?'开发目录不会被替换。请从已发布的体验版启动。':
-        '启动时自动检查，之后每六小时检查一次。无需登录 GitHub。'
+        '启动时自动检查，之后每小时检查一次。发现新版时会在左下角提醒你。'
       const btn=(text,action,primary=false,disabled=false)=>h('button',{type:'button','data-update':action,disabled,className:primary?'wbUpdPrimary':'',onClick:()=>action==='close'?panel.current.close():ask(action)},text)
       const controls=()=>{
         if(!enabled)return btn('浏览器下载','download',true)
@@ -7664,9 +7684,14 @@ return {draft,initial,storageKey}})()
           build?portable?btn('下载桌面版','download',true):btn('更新到第 '+build+' 版','install',true):btn('完成','close',true))
       }
       return h(React.Fragment,null,
-        !!notice&&notice!==later&&!installing&&!error&&h('aside',{className:'wbNewVersion',role:'status','data-dsh-no-drag':''},
-          h('button',{onClick:()=>panel.current.showModal()},refreshGlyph(),pending?'新版已准备好':'四工作台有新版',h('b',null,pending?'查看详情':'查看更新')),
-          h('button',{'aria-label':'稍后提醒',onClick:()=>defer(notice)},areaGlyph('M6 6l12 12M18 6 6 18',14))),
+        !!notice&&notice!==later?.notice&&!installing&&!error&&h('aside',{className:'wbNewVersion',role:'status','aria-label':'体验版更新','data-dsh-no-drag':''},
+          h('header',null,refreshGlyph(),h('strong',null,pending?'新版已准备好':'发现新版本'),
+            h('span',null,portable?'0.15.'+(pending||build):'第 '+(pending||build)+' 版')),
+          h('p',null,pending?(mac?'重启体验版即可完成更新。':'退出体验版后，用原来的启动文件重新打开。'):
+            available.notes?.trim()||'查看更新内容，选择合适的时间安装。'),
+          h('footer',null,
+            h('button',{type:'button',title:'24 小时后再提醒我',onClick:()=>defer(notice)},'稍后提醒'),
+            h('button',{type:'button',className:'wbUpdPrimary','aria-haspopup':'dialog',onClick:()=>panel.current.showModal()},pending?'查看详情':'查看更新'))),
         h('dialog',{ref:panel,className:'wbUpd','data-dsh-no-drag':'','aria-label':'体验版更新',onClose:()=>defer(notice)},
           h('header',null,refreshGlyph(),'四工作台体验版',current?' · 第 '+current+' 版':' · 开发版',
             h('button',{'aria-label':'关闭更新',onClick:()=>panel.current.close()},areaGlyph('M6 6l12 12M18 6 6 18',16))),
@@ -10772,15 +10797,26 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .wbDownload{display:flex;align-items:center;gap:12px;font-size:12px;font-variant-numeric:tabular-nums}
 .wbDownload progress{flex:1;min-width:0;height:7px;accent-color:var(--dsw-alias-state-business-primary)}
 .wbUpd details button+button{margin-top:8px}
-.wbUpd details button,.wbNewVersion b,.wbUpd header svg:first-child{color:var(--dsw-alias-state-business-primary);font-weight:500}
+.wbUpd details button,.wbNewVersion header svg,.wbUpd header svg:first-child{color:var(--dsw-alias-state-business-primary);font-weight:500}
 .wbUpd details button{padding:0}
 .wbUpd summary{cursor:pointer;display:list-item}
 .wbUpd footer{justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
 .wbUpd button:hover,.wbNewVersion button:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.wbUpd footer button.wbUpdPrimary{color:var(--dsw-alias-label-primary-foreground);background:var(--dsw-alias-button-primary-fill)}
-.wbNewVersion{position:fixed;z-index:2147480000;top:50px;right:18px;display:flex;align-items:center;border-radius:12px;padding:5px;max-width:calc(100vw - 36px)}
-.wbNewVersion b{margin-left:6px}
-body:has(.wbTour,.wbUpd[open]) .wbNewVersion{display:none}
+:is(.wbUpd,.wbNewVersion) footer button.wbUpdPrimary{color:var(--dsw-alias-label-primary-foreground);background:var(--dsw-alias-button-primary-fill)}
+.wbNewVersion{position:fixed;z-index:2147480000;left:12px;bottom:58px;width:min(256px,calc(100vw - 24px));max-height:calc(100dvh - 74px);overflow:auto;border-radius:14px;padding:14px 15px 12px;white-space:normal;text-align:left;box-shadow:0 5px 24px #0002,0 1px 3px #0001}
+.wbNewVersion header,.wbNewVersion footer{display:flex;align-items:center;gap:7px}
+.wbNewVersion header strong{font-size:14px;font-weight:600}
+.wbNewVersion header span{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}
+.wbNewVersion p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:12px;line-height:1.6;margin:6px 0 13px;color:var(--dsw-alias-label-secondary)}
+.wbNewVersion footer{justify-content:space-between;margin-left:-8px}
+.wbNewVersion button{font-size:12px;font-weight:500;line-height:20px}
+.wbNewVersion button:first-child{padding-inline:8px;color:var(--dsw-alias-label-secondary)}
+.wbNewVersion button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+body:has(.wbTour,dialog[open],.bwSettings) .wbNewVersion{display:none}
+@media(prefers-reduced-motion:no-preference){
+  .wbNewVersion{animation:wbNoticeIn .18s cubic-bezier(.2,.8,.2,1)}
+  @keyframes wbNoticeIn{from{opacity:0;transform:translateY(6px)}}
+}
 .bwTools .wbCheck{white-space:nowrap}
 @container workbench-market (max-width:910px){.wbCheck span{display:none}.bwDirectory .bwTools .wbCheck{padding:6px}}
 .wbTour,.wbTourMark{position:fixed;box-sizing:border-box;z-index:2147481000;-webkit-app-region:no-drag}

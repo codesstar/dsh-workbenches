@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {EventEmitter} from 'node:events'
+import {scheduleChecks} from '../tools/updates/desktop.mjs'
 import {generateKeyPairSync,sign} from 'node:crypto'
 import {mkdtemp,mkdir,rm,writeFile,readFile,readdir} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -25,6 +27,35 @@ async function sandbox(t){
   }
   return {store:join(dir,'trial-updates'),current:1,zip:bundle(2),publicKey,setup}
 }
+test('check on startup and hourly, catch up on focus, and stop when closed',t=>{
+  const hour=3600000,win=new EventEmitter()
+  const clock=t.mock.timers
+  clock.enable({apis:['Date','setTimeout'],now:1000})
+  let count=0
+  const afterManual=scheduleChecks(win,()=>count++)
+  win.emit('focus')
+  clock.tick(11999)
+  assert.equal(count,0)
+  clock.tick(1)
+  assert.equal(count,1)
+  clock.tick(hour)
+  assert.equal(count,2)
+  clock.tick(hour-100)
+  afterManual()
+  clock.tick(200)
+  win.emit('focus')
+  assert.equal(count,2)
+  clock.setTime(Date.now()+2*hour)
+  win.emit('focus')
+  win.emit('focus')
+  assert.equal(count,3)
+  clock.tick(hour)
+  assert.equal(count,4)
+  win.emit('closed')
+  assert.equal(win.listenerCount('focus'),0)
+  clock.tick(3*hour)
+  assert.equal(count,4)
+})
 test('discover only final releases in the preview channel',async()=>{
   const fixture=data=>async (url,options)=>{
     assert.equal(url,'https://api.github.com/repos/codesstar/dsh-workbenches/releases/latest')
