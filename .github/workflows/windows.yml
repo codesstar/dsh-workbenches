@@ -17,7 +17,12 @@ jobs:
         run: |
           $asset = 'DSH-Desktop-win-x64-Setup.exe'
           $repo = 'codesstar/dsh-workbenches'
-          $info = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest"
+          $url = "https://api.github.com/repos/$repo/releases/latest"
+          for ($i=0; $i -lt 5; $i++) {
+            $info = Invoke-RestMethod $url
+            if ($info.assets.name -contains $asset) { break }
+            Start-Sleep -Seconds 12
+          }
           if ($info.tag_name -notmatch '^preview-([1-9][0-9]*)$') { throw "Unexpected version" }
           $build = $Matches[1]
           $expected = ($info.assets | Where-Object name -eq $asset).digest
@@ -39,17 +44,18 @@ jobs:
           const {setTimeout:wait}=require('node:timers/promises')
           const assert=require('node:assert/strict')
           ;(async()=>{
-            const env={...process.env,PATH:process.env.SystemRoot+'\\System32;'+process.env.SystemRoot}
+            const env={...process.env}
+            for(const k of Object.keys(env))if(k.toUpperCase()==='PATH')delete env[k]
+            env.PATH=process.env.SystemRoot+'\\System32;'+process.env.SystemRoot
             for(const k of Object.keys(env))if(/^(DSH_|GH_|GITHUB_|NODE_|BISHENG_|ACTIONS_|RUNNER_|npm_)/i.test(k))delete env[k]
             const proc=spawn(process.argv[2],['--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--lang=zh-CN'],{env,stdio:['ignore','ignore','pipe']})
-            let url,browser
+            let url,browser,p
             proc.stderr.on('data',chunk=>{const m=chunk.toString().match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[a-z0-9-]+)/);if(m)url=m[1]})
             try{
               for(let i=0;i<160&&!url&&proc.exitCode===null;i++)await wait(250)
               assert.ok(url,'No desktop renderer')
               browser=await chromium.connectOverCDP(url)
               const c=browser.contexts()[0]
-              let p
               for(let i=0;i<200;i++){
                 p=c.pages().find(x=>x.url().startsWith('dsh-app://app/'))
                 if(p&&await p.locator('.dshWbWorkbenchHome').first().isVisible())break
@@ -64,7 +70,7 @@ jobs:
               if(await first('[data-tour-skip]').count())await tap('[data-tour-skip]')
               if(await first('.tsTitle').count()&&await first('.vQingfa iframe').count()){
                 await tap('.tsTitle')
-                await tap('.tsTab[data-target=chat]')
+                await tap('[data-target=chat]')
               }
               if(!await first('.bwDirectory').count())await tap('.dshWbWorkbenchHome')
               await first('.bwRow .bwUse.open').waitFor()
@@ -90,6 +96,12 @@ jobs:
               assert.ok((await content.evaluate(e=>e.value??e.innerText)).includes(msg))
               console.log('PASS',pass===1?'saved local draft':'draft survived reinstall')
               await p.screenshot({path:'windows-draft-'+pass+'.png'})
+            }catch(e){
+              if(p&&!p.isClosed()){
+                console.error('Visible screen',await p.locator('body').innerText({timeout:3000}).then(s=>s.slice(0,410)).catch(()=>''))
+                await p.screenshot({path:'windows-failed-'+process.argv[3]+'.png',timeout:5000}).catch(()=>{})
+              }
+              throw e
             }finally{
               if(browser){
                 const session=await browser.newBrowserCDPSession().catch(()=>null)
