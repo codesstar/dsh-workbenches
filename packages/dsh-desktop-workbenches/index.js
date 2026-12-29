@@ -277,7 +277,15 @@ export function apply(ctx, config) {
                 {type:'turn/end',data:{turn:1,reason:{kind:'completed'}}},
                 {type:'session/title',data:{title:'示例 · '+title,messageSeqs:[],source:{kind:'user'}}}
               ].map((row,seq)=>({...row,seq,time:Date.now()}))
-              await scoped.agents.create({sessionId,meta:{cwd:workspace.path},seed})
+              // Match the session controller's live defaults for a newly
+              // created agent. Do not pin a provider in the example's history.
+              const defaults=scoped.agentDefaultModel
+              const agentOptions={
+                get provider(){return defaults.currentSelection().provider},
+                get model(){return defaults.currentSelection().model},
+                get reasoningEffort(){return defaults.currentSelection().reasoningEffort}
+              }
+              await scoped.agents.create({sessionId,meta:{cwd:workspace.path},seed,agentOptions})
             }
             if(!workspace.sessionIds.includes(sessionId))await workspace.attachSession(sessionId)
             virtual.push(sessionId); if(i===3)review.push(sessionId)
