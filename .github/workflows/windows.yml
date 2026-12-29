@@ -1,0 +1,56 @@
+name: Windows preview
+on:
+  workflow_dispatch:
+    inputs:
+      previewOnly:
+        description: Run the tour, four workbench card flows, privacy, and desktop controls
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  open:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      npm_config_replace_registry_host: always
+      npm_config_registry: https://registry.npmjs.org
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node tools/launch.mjs --check
+      - run: node --test tests/registry.test.mjs tests/updates.test.mjs
+      - run: node tests/run.mjs updates
+      - run: node tests/run.mjs smoke
+      - run: node tests/run.mjs tour
+      - run: node tests/run.mjs current
+      - run: node tests/run.mjs library
+      - run: node tests/run.mjs retitle
+      - run: node tests/run.mjs revise
+      - run: node tests/run.mjs rednote
+      - run: node tests/run.mjs glance
+      - run: node tests/run.mjs rename
+      - run: node tests/run.mjs inbox-list
+      - if: ${{ !inputs.previewOnly }}
+        run: node tests/run.mjs quick
+      - if: ${{ !inputs.previewOnly }}
+        run: node tests/run.mjs choice
+      - if: ${{ !inputs.previewOnly }}
+        run: node tests/run.mjs association
+      - if: ${{ !inputs.previewOnly }}
+        run: node tests/run.mjs mention
+      - if: ${{ !inputs.previewOnly }}
+        run: node tests/run.mjs guards
+      - name: Inspect references and image payloads in all four workbenches
+        if: ${{ !inputs.previewOnly }}
+        shell: pwsh
+        run: |
+          foreach ($desk in 'qf','fb','map','seat') {
+            $env:CASE = $desk
+            node tests/run.mjs inside
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

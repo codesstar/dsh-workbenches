@@ -1,0 +1,87 @@
+{
+  "id": "lime-room",
+  "title": "留座",
+  "version": "1.0.0",
+  "author": "小满工作室 · 第三方示例",
+  "entry": "app.html",
+  "description": "按日期、人数查空闲会议室，预订会议室，查看我的预约、改期或取消。更改都需点卡片确认。仅本机模拟，不发邀请。",
+  "art": {
+    "color": "#13847a",
+    "path": "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M7 3v4m10-4v4M3 10h18M9 15l2 2 4-4"
+  },
+  "actions": [
+    {
+      "id": "inspect",
+      "mode": "read",
+      "summary": "查看当前排期、选中哪个时段、几个人、当前选择了哪个会议室或房间。查询排期预览，只有在留座里能用。",
+      "fields": {}
+    },
+    {
+      "id": "find",
+      "mode": "read",
+      "summary": "查空房、查可用的会议室、空闲时段，找地方开会。只查不订。",
+      "fields": {
+        "date": "仅 YYYY-MM-DD，例 2030-03-05",
+        "time": "HH:MM，半点或整点",
+        "minutes": "时长分钟，默认60",
+        "people": "人数，默认1"
+      }
+    },
+    {
+      "id": "book",
+      "mode": "confirm",
+      "summary": "订会议室、预订房间、预订明天的会议室、留个能坐得下的屋子、预约会议、订个会议室或找场地开会并订下。补齐字段，缺信息也可以调用。就近匹配空房，等用户点确认。",
+      "fields": {
+        "date": "仅 YYYY-MM-DD，例 2030-03-05",
+        "time": "开始 HH:MM，整点或半点",
+        "minutes": "时长分钟，默认60",
+        "people": "人数",
+        "room": "可选，房间名",
+        "topic": "可选，会议主题"
+      }
+    },
+    {
+      "id": "mine",
+      "mode": "read",
+      "summary": "我的预订，查一下我之前预约、预定的房间和个人会议清单。",
+      "fields": {}
+    },
+    {
+      "id": "reschedule",
+      "mode": "confirm",
+      "summary": "调整已有预约、会议改期、修改会议室时间或人数。未指定的字段保持原样。先展示变更卡，用户确认后才改。",
+      "fields": {
+        "topic": "已有预约的原会议主题，原样传入。不明确时留空，由用户选择",
+        "originalDate": "可选，原预订日期 YYYY-MM-DD",
+        "originalTime": "可选，原开始时间 HH:MM",
+        "date": "新日期 YYYY-MM-DD",
+        "time": "新开始时间 HH:MM",
+        "minutes": "新时长分钟",
+        "people": "新人数",
+        "room": "新房间名",
+        "newTopic": "新会议主题"
+      }
+    },
+    {
+      "id": "cancel",
+      "mode": "confirm",
+      "summary": "取消预订、取消预约、撤销会议。明确要求取消时使用，用户点卡片确认后才取消。",
+      "fields": {
+        "topic": "已有预约的原会议主题，原样传入。不明确时留空，由用户选择",
+        "originalDate": "可选，原预订日期 YYYY-MM-DD",
+        "originalTime": "可选，原开始时间 HH:MM"
+      }
+    }
+  ],
+  "examples": [
+    {
+      "label": "找一间会议室",
+      "prompt": "明天下午两点，5 个人开一小时会，帮我查查空房，先别预订。"
+    },
+    {
+      "label": "查看我的预订",
+      "prompt": "帮我查一下，我预订了哪些会议室？"
+    }
+  ],
+  "quoteLabel": "引用当前排期"
+}

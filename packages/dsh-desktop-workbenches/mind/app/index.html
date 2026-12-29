@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta
+      name="viewport"
+      content="width=device-width,user-scalable=no,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0"
+    />
+    <link rel="icon" href="dist/logo.ico" />
+    <title>DSH 思维导图</title>
+    <script>
+      // 交给 DSH 工作台接管状态读写（见同目录 bridge.js）。
+      window.takeOverApp = true
+      window.dshMindWorkbenchHost = true
+      // 自定义静态资源路径：相对于本页地址，即
+      // /api/dsh-mind-workbench/app/ ，因此运行时按需加载的分块也落在同一前缀下。
+      window.externalPublicPath = './dist/'
+    </script>
+    <link href="dist/css/chunk-vendors.css?1a1141b93b00febdf31e" rel="stylesheet">
+    <link href="dist/css/app.css?1a1141b93b00febdf31e" rel="stylesheet">
+  <style>body .toolbarContainer .toolbar{top:14px;gap:6px;max-width:calc(100vw - 24px);overflow:auto;scrollbar-width:none;box-shadow:0 3px 13px #2830540c;border-radius:12px}
+body .toolbarContainer .toolbar .toolbarBlock{border-radius:11px;padding:7px 12px;box-shadow:none;margin:0;border:1px solid #dedfe7}
+body .toolbarContainer .toolbar .toolbarBtn{margin-right:13px}
+body .toolbarContainer .toolbar .toolbarBtn:last-child{margin-right:0}
+body .toolbarContainer .toolbar .toolbarBtn[data-local=hidden]{display:none!important}
+body .sidebarTriggerContainer .trigger{box-shadow:0 3px 16px #29354b0a;border:1px solid #e5e6e9;border-radius:12px 0 0 12px}
+body .navigatorContainer{right:74px;border-radius:9px;box-shadow:0 1px 8px #3239630c;border:1px solid #e7e7ec;max-width:calc(100vw - 92px);overflow-x:auto;scrollbar-width:none}
+body .countContainer{border-radius:7px}
+@media(max-width:760px){
+body .toolbarContainer .toolbar{top:10px;max-width:calc(100vw - 16px)}
+body .toolbarContainer .toolbar .toolbarBlock{padding:5px 8px}
+body .toolbarContainer .toolbar .toolbarBtn{margin-right:9px}
+body .navigatorContainer{right:58px;max-width:calc(100vw - 74px);bottom:10px}
+body .countContainer{display:none}
+body .sidebarTriggerContainer.show:not(:hover){right:-60px}
+}
+html body #app .navigatorContainer{right:68px;max-width:calc(100vw - 80px);border-radius:10px}
+html body .toolbarContainer .toolbar .toolbarNodeBtnList .toolbarBtn[data-local=hidden],html body [data-local=hidden]{display:none!important}
+html body #app .toolbarContainer .toolbar{top:15px;gap:8px;box-shadow:none}
+html body #app .toolbarContainer .toolbar .toolbarBlock{border-radius:12px;padding:8px 16px;margin:0;box-shadow:0 2px 12px #2e344a08}
+@media(max-width:760px){
+ html body #app .toolbarContainer .toolbar .toolbarBlock{padding:5px 8px;flex-shrink:0}
+ html body #app .navigatorContainer{right:60px;bottom:10px;max-width:calc(100vw - 74px)}
+ html body #app .navigatorContainer>.item:nth-child(1),html body #app .navigatorContainer>.item:nth-child(3),html body #app .navigatorContainer>.item:nth-child(4),html body #app .navigatorContainer>.item:nth-child(5),html body #app .navigatorContainer>.item:nth-child(9),html body #app .navigatorContainer>.item:nth-child(10){display:none!important}
+}
+@media(max-width:600px){html body #app .toolbarContainer .toolbar .toolbarBtn{margin-right:7px}html body #app .toolbarContainer .toolbar .toolbarBlock{padding-inline:6px}}
+</style></head>
+  <body>
+    <noscript>
+      <strong>画布需要启用 JavaScript 才能运行。</strong>
+    </noscript>
+    <div id="app"></div>
+    <!-- 接管桥必须在应用脚本之前定义 window.onload -->
+    <script src="bridge.js"></script>
+    <script src="dist/js/chunk-vendors.js?1a1141b93b00febdf31e"></script>
+    <script src="dist/js/app.js?1a1141b93b00febdf31e"></script>
+  </body>
+</html>

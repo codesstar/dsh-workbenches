@@ -1,0 +1,330 @@
+<html lang="zh-CN">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>留座 · 会议室</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#202b30;background:#f6f8f8;--teal:#117b70;--line:#e3e8e7;--muted:#698083;--aqua:#d9f1eb;--green:#084c45}
+body,h1,h2,p,h3{margin:0}
+button,select,input{font:inherit;color:inherit;border:0;background:none;outline-offset:3px}
+button,select{cursor:pointer}
+button{border-radius:8px;transition:background .14s}
+button:disabled{cursor:default;opacity:.5}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
+header,nav,.row,.tabs,.filters,.title,.detail,.legend,.legend span,.actions,.cap,.brand,.hint,.ok,.iconbtn,.when,.empty{display:flex;align-items:center}
+header{height:68px;padding:0 3.3%;gap:40px;background:white;border-bottom:1px solid var(--line)}
+.brand{gap:10px;font-size:19px;letter-spacing:.02em;font-weight:650}
+.logo{width:31px;height:31px;display:grid;place-items:center;background:var(--teal);color:white;border-radius:9px}
+.logo svg{width:20px;height:20px}
+nav{gap:24px;height:100%}
+nav button{height:100%;border-radius:0;position:relative;color:#657679;padding:0 2px}
+nav button[aria-current=true]{color:#0c6156;font-weight:600}
+nav button[aria-current=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;background:var(--teal);border-radius:4px 4px 0 0}
+nav small{font-size:11px;margin-left:5px;color:var(--teal);background:#e2f3ef;padding:1px 6px;border-radius:10px}
+.hint{margin-left:auto;color:#6d7a7d;gap:6px;font-size:12px}
+.hint svg{width:15px}
+main{width:min(93.4%,1460px);margin:0 auto;padding:32px 0 78px}
+.row{justify-content:space-between;gap:12px}
+h1{font-size:24px;font-weight:650;letter-spacing:-.02em}
+h2{font-size:16px;font-weight:630}
+h3{font-size:15px}
+.muted,.legend,.cap,.line,aside small{font-size:12px;color:var(--muted)}
+.tabs,.filters{gap:10px}
+.tabs{background:#e8edec;border-radius:9px;padding:4px;gap:3px}
+.tabs button{padding:5px 16px;border-radius:6px;font-size:13px;color:#536968}
+.tabs .current{background:white;color:var(--green);box-shadow:0 1px 3px #002a201c;font-weight:600}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,25%);gap:22px;margin:23px 0 0}
+.plan,aside,.list{background:white;border:1px solid var(--line);border-radius:15px;overflow:hidden;box-shadow:0 2px 4px #25453703}
+.filters{flex-wrap:wrap;gap:9px;padding:20px 22px;border-bottom:1px solid var(--line)}
+.filters label{display:flex;align-items:center;border:1px solid #dbe3e2;border-radius:8px;padding:6px 8px 6px 11px;gap:6px;font-size:13px;background:#fff}
+.filters svg{color:#627874;width:16px}
+.filters select{max-width:108px}
+.filters .muted{margin-left:auto}
+.date{padding:19px 22px 17px;gap:12px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.date button{display:flex;align-items:center;flex-direction:column;gap:2px;padding:7px 3px 6px;border:1px solid transparent;color:#677b7e;font-size:12px}
+.date b{color:#202b30;font-weight:560;font-size:17px}
+.date button:hover,.ghost:hover,.iconbtn:hover{background:#f0f6f5}
+.date .active,.date .active:hover{background:#e6f5f1;color:var(--teal);border-color:#a5dacc}
+.date .active b{color:#0c685c}
+.title,.track{display:grid;grid-template-columns:148px 1fr;align-items:center}
+.title{color:var(--muted);font-size:11px;padding:9px 22px 9px;background:#f7f9f9;border-block:1px solid #edf1f0}
+.title .hours{display:grid;grid-template-columns:repeat(10,1fr);font-variant-numeric:tabular-nums}
+.track{position:relative;padding:17px 22px;border-bottom:1px solid #eef1f1}
+.track.chosen{background:#fbfefd}
+.cap{margin-top:4px;gap:5px}
+.cap svg{width:13px;height:13px}
+.rail{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:2px;min-width:0;height:37px}
+.rail button{border-radius:4px;background:#dff2ed;border:0;padding:0;position:relative}
+.rail button:not(:disabled):hover{background:#77cdbc}
+.rail .busy,.busy{background:repeating-linear-gradient(120deg,#eef0f2 0px 3px,#e3e7e9 3px 5px);opacity:1}
+.rail .mine,.mine{background:#bdd5f7;opacity:1}
+.rail .sel,.sel{background:var(--teal);opacity:1}
+.rail .small{background:#f3f5f6;opacity:.65}
+.legend{padding:16px 22px;gap:18px;flex-wrap:wrap}
+.legend span{gap:6px}
+.legend i{display:block;width:11px;height:11px;border-radius:3px}
+.free{background:#dff2ed}
+aside{align-self:start;padding:22px}
+.iconbtn{padding:5px;color:var(--muted)}
+.illustration{margin:19px 0 16px;background:#f1f7f5;position:relative;width:100%;border-radius:10px;height:138px;display:grid;place-items:center}
+.illustration svg{width:100%;height:136px}
+.detail{gap:6px;margin:7px 0 20px;color:var(--muted);font-size:12px;flex-wrap:wrap}
+.detail span{padding:3px 7px;background:#f2f5f5;border-radius:5px}
+.when{border-top:1px solid var(--line);padding:14px 0;gap:10px;font-size:13px}
+.when svg{color:#68817e}
+.topic{width:100%;border:1px solid #dbe3e2;padding:10px 11px;border-radius:8px;margin:5px 0 14px}
+.topic::placeholder{color:#93a09f}
+.ok{background:var(--teal);justify-content:center;width:100%;color:white;gap:8px;height:40px;font-weight:550}
+.ok:not(:disabled):hover{background:#07665e}
+.line{margin:12px 0 0;text-align:center}
+.list{margin-top:23px;padding:0 24px}
+.booking{padding:22px 0;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.booking:last-child{border-bottom:0}
+.booking .stamp{min-width:65px;padding:8px 10px;background:#edf7f4;color:#177168;text-align:center;border-radius:9px;font-weight:600}
+.stamp small{font-size:12px;display:block;font-weight:400}
+.booking h3{margin-bottom:5px}
+.actions{margin-left:auto;gap:8px}
+.ghost{font-size:13px;padding:7px 12px;border:1px solid var(--line)}
+.danger{background:#ae3937;color:white}
+.empty{height:280px;gap:13px;flex-direction:column;justify-content:center}
+#toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:4;max-width:90%;color:white;background:#213735;padding:11px 18px;border-radius:10px;box-shadow:0 6px 18px #15322e1a}
+#toast:empty{display:none}
+@media(max-width:1050px){.layout{gap:14px;grid-template-columns:minmax(0,1fr) 246px}.track,.title{grid-template-columns:120px 1fr;padding-inline:14px}aside{padding:17px}.date,.filters{padding-inline:12px}.date{gap:4px}.legend{padding-inline:12px;gap:10px}.rail{height:31px}.filters .muted{display:none}}
+@media(max-width:855px){.layout{display:block}aside{margin-top:14px}.illustration{float:right;width:39%;margin:15px 0 10px 14px}.topic{max-width:55%;display:block}.filters .muted{display:inline}header{gap:22px;padding:0 16px}main{padding-top:18px}.layout{margin-top:14px}.title .hours{font-size:10px}.track{padding-block:12px}}
+@media(max-width:580px){.hint,.filters .muted{display:none}header{height:52px}nav{gap:12px}nav button{font-size:13px}.brand{font-size:16px;gap:6px}.logo{width:26px;height:26px}h1{font-size:19px}.tabs button{padding:4px 9px}.date{padding:10px 6px}.date b{font-size:15px}.title,.track{grid-template-columns:90px 1fr;padding-inline:10px}.rail{height:28px;gap:1px}.cap{font-size:10px;gap:2px}.cap svg{display:none}.title .hours span:nth-child(even){visibility:hidden}.filters{gap:5px;padding:12px 8px}.filters label{padding:5px 3px;font-size:12px;gap:2px}.filters svg{width:13px}.track h3{font-size:13px}.legend{gap:9px;padding:10px;font-size:11px}.booking{gap:10px}.list{padding:0 13px}aside{padding:14px}.illustration{height:112px}.illustration svg{height:104px}}
+</style>
+<body><header></header><main></main><div role="status" id="toast"></div>
+<script>
+const rooms=[
+  {name:'青苔',floor:'3F',n:4,tags:['白板','小组讨论'],busy:[[9,10],[13,14.5],[16,17]]},
+  {name:'听雨',floor:'3F',n:6,tags:['视频会议','无线投屏'],busy:[[10,11],[12,13],[15,16]]},
+  {name:'南窗',floor:'5F',n:6,tags:['自然光','白板'],busy:[[9,9.5],[11,12],[14,15]]},
+  {name:'望山',floor:'5F',n:8,tags:['视频会议','无线投屏','白板'],busy:[[11,12.5],[16,17.5]]},
+  {name:'长风',floor:'8F',n:12,tags:['全景视频','双屏'],busy:[[9,10],[13,15],[17,18]]}
+]
+const pad=n=>String(n).padStart(2,'0')
+const local=()=>new Date(Date.now()+8*3600000)
+const day=k=>new Date(local().getTime()+k*86400000).toISOString().slice(0,10)
+const clock=n=>pad(Math.floor(n))+':'+(n%1?'30':'00')
+const when=(n,m)=>clock(n)+' – '+clock(n+m/60)
+const fmt=d=>Number(d.slice(5,7))+' 月 '+Number(d.slice(8))+' 日'
+const weekdays='日一二三四五六'
+const weekday=d=>'周'+weekdays[new Date(d+'T00:00Z').getUTCDay()]
+const esc=s=>String(s).replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const slot=(t)=>/^(?:0?\d|1\d):(?:00|30)$/.test(t)?parseInt(t)+(t.endsWith('30')?.5:0):NaN
+const before=(date,t)=>date<day(0)||(date===day(0)&&t*60<local().getUTCHours()*60+local().getUTCMinutes())
+function occupied(room,date,n,mine){
+  if(mine.some(b=>b.room===room.name&&b.date===date&&n>=b.start&&n<b.start+b.minutes/60))return 'mine'
+  if(room.busy.some(([a,b])=>n>=a&&n<b)||before(date,n))return 'busy'
+  return ''
+}
+function available(room,date,start,minutes,people,mine){
+  if(!room||room.n<people||start<9||start+minutes/60>19||before(date,start))return false
+  for(let t=start;t<start+minutes/60;t+=.5)if(occupied(room,date,t,mine))return false
+  return true
+}
+function describe(b){return fmt(b.date)+' '+when(b.start,b.minutes)+' · '+b.room+' · '+b.people+' 人'}
+function invoke({db,action,data,phase,selection}){
+  if(action==='inspect'){
+    if(!selection)return {ask:'请打开留座选择排期，或者直接说要查的日期和时间。'}
+    if(selection.tab==='mine')return invoke({db,action:'mine',data:{},phase})
+    const {date,start,people,minutes,room}=selection
+    const title=fmt(date)+' '+when(start,minutes)+' · '+people+' 人'
+    const result=room?'当前选择 '+room:'这个时段没有可用房间'
+    return {title,locate:selection,lines:[result,'排期预览 · 未提交'],summary:title+' · '+result+'。仅排期预览，没有提交新预订。'}
+  }
+  const mine=db.state?.mine||[]
+  if(action==='mine'){
+    const lines=mine.slice(0,5).map(b=>b.topic+' · '+describe(b))
+    return {locate:{tab:'mine'},title:'我的预订 · '+mine.length+' 场',lines:lines.length?lines:['还没有预订，打开留座可以查看空闲会议室。'],summary:'本机预订 '+mine.length+' 场。'+lines.join('；')}
+  }
+  if(action==='reschedule'||action==='cancel'){
+    const matches=mine.filter(b=>(!data.topic||data.topic===b.topic)&&(!data.originalDate||data.originalDate===b.date)&&
+      (!data.originalTime||slot(String(data.originalTime))===b.start))
+    if(matches.length!==1)return {ask:!matches.length?'没有匹配的预约，请核对原会议主题或先查看我的预订。':'有多场匹配的会议，请说明原会议主题、日期和开始时间。'}
+    const old=matches[0],i=mine.indexOf(old),others=mine.filter(b=>b!==old)
+    const target=JSON.stringify([i,old.date,old.start,old.room,old.topic])
+    const locate={tab:'mine'}
+    if(action==='cancel'){
+      const view={target,locate,title:'取消预订 · '+old.topic,lines:[describe(old)],summary:'取消 '+old.topic+' · '+describe(old)}
+      if(phase==='preview')return {...view,confirm:'确认取消'}
+      return {...view,title:'已取消 · '+old.topic,state:{mine:others}}
+    }
+    const date=data.date||old.date,start=data.time?slot(String(data.time)):old.start
+    const minutes=Number(data.minutes??old.minutes),people=Number(data.people??old.people)
+    const room=rooms.find(r=>r.name===(data.room||old.room)),topic=String(data.newTopic||'').trim().slice(0,40)||old.topic
+    if(![30,60,90,120].includes(minutes)||!Number.isInteger(people)||people<1||people>12||
+       !Number.isFinite(start)||!Array.from({length:7},(_,i)=>day(i)).includes(date)||!available(room,date,start,minutes,people,others))
+      return {ask:'新时段或房间不可用，原预订已保留。请换个时间或房间，选择未来七天 09:00 至 19:00 的整点、半点。'}
+    const next={date,start,minutes,people,topic,room:room.name}
+    if(Object.keys(next).every(key=>next[key]===old[key]))return {ask:'希望把哪一项改成什么？原预订仍然保留。'}
+    const lines=['原定　'+old.topic+' · '+describe(old),'改为　'+topic+' · '+describe(next)]
+    const view={target,locate,title:'修改预订 · '+old.topic,lines,summary:lines.join('；')}
+    if(phase==='preview')return {...view,confirm:'确认修改'}
+    return {...view,title:'已修改 · '+topic,lines:[describe(next)],state:{mine:mine.map(b=>b===old?next:b)}}
+  }
+  if(!['book','find'].includes(action))return {error:'不支持此操作'}
+  const date=String(data.date||'').trim().replace(/^北京时间\s*/,'')
+  const time=String(data.time||'').trim().replace(/^北京时间\s*/,'')
+  const start=slot(time),minutes=Number(data.minutes||60),people=Number(data.people||(action==='find'?1:0))
+  const missing=[!date&&'日期',!time&&'开始时间',!people&&'参会人数'].filter(Boolean)
+  if(missing.length)return {ask:'请补充'+missing.join('、')+'。'}
+  if(!Array.from({length:7},(_,i)=>day(i)).includes(date)||!Number.isFinite(start)||start<9||start+minutes/60>19||before(date,start))return {ask:'可订未来七天内 09:00 至 19:00 的整点或半点，请调整时间。'}
+  if(![30,60,90,120].includes(minutes)||!Number.isInteger(people)||people<1||people>12)return {ask:'支持 1 到 12 人，时长可选半小时、1 小时、1 个半小时或 2 小时。'}
+  const topic=String(data.topic||'团队讨论').trim().slice(0,40)
+  const free=rooms.filter(r=>available(r,date,start,minutes,people,mine))
+  const room=data.room?free.find(r=>r.name===data.room):free[0]
+  const lines=free.map(r=>r.name+' · '+r.floor+' · '+r.n+' 人间 · '+r.tags.join(' / '))
+  const locate={date,start,minutes,people,room:room?.name,topic:action==='book'?topic:''}
+  const caption=fmt(date)+' '+when(start,minutes)
+  if(action==='find'||!room){
+    const title=(data.room&&!room?'指定房间不可用，':'')+caption+' 可用 '+free.length+' 间'
+    return {title,locate,lines:free.length?lines:['换个时间或缩短会议时长试试'],summary:title+'。'+lines.join('；')}
+  }
+  const b={date,start,minutes,people,topic,room:room.name}
+  const view={locate,target:[room.name,date,start,minutes,people].join('/'),title:topic+' · '+room.name,lines:[caption+'  ·  '+people+' 人',room.floor+'  ·  '+room.tags.join(' / ')+'  ·  本机模拟'],summary:topic+' · '+describe(b)+' · 本机模拟'}
+  if(phase==='preview')return {...view,confirm:'确认预订'}
+  return {...view,locate:{tab:'mine'},title:'已预订 · '+view.title,state:{mine:[b,...mine]}}
+}
+
+
+let channel,db={rev:0,state:null}, tab='plan',date=day(1),start=10,minutes=60,people=4,chosen='青苔',topic='',cancel=-1,toastTimer
+const icon=key=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+({
+ calendar:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M7 3v4m10-4v4M3 10h18M9 15l2 2 4-4',
+ clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',time:'M8 3h8M12 3v3M17 8l2-2M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 10v4l3 1',
+ people:'M10 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8M3 21v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2M16 4a4 4 0 0 1 0 7M19 15q3 1 3 6',
+ lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2',pin:'M18 10a6 6 0 1 0-12 0c0 4 6 11 6 11s6-7 6-11M14 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0'
+})[key]+'"/></svg>'
+const range=n=>Array.from({length:n},(_,i)=>i)
+const mine=()=>db.state?.mine||[]
+let editing=null
+const occupiedByOthers=()=>mine().filter(b=>b!==editing)
+function seats(n){
+ const count=n/2,w=Math.min(180,54+count*23),left=115-w/2
+ const chair=(x,y,filled)=>'<rect x="'+x+'" y="'+y+'" rx="5" width="18" height="15" fill="'+(filled?'#60b8a5':'#cbe0da')+'" stroke="'+(filled?'#389a87':'#aecdc5')+'"/>'
+ return '<div class="illustration"><svg viewBox="0 0 230 136" stroke-width="1"><g stroke="#ccdfda"><path d="M29 18H17v100h12M201 18h12v100h-12"/><path stroke-dasharray="3 5" d="M32 18h166M32 118h166"/></g>'+
+ range(count).map(i=>{const x=left+(i+.5)*w/count-9;return chair(x,27,2*i<people)+chair(x,94,2*i+1<people)}).join('')+
+ '<rect x="'+left+'" width="'+w+'" y="44" height="48" rx="14" fill="#d0e6df" stroke="#8bbeb1"/><rect x="'+left+'" width="'+w+'" y="41" height="48" rx="14" fill="#fff" stroke="#91c3b5"/><rect x="102" y="60" width="26" height="10" rx="5" fill="#d6eae4" stroke="none"/><path d="M109 65h3m6 0h3" stroke="#75a699"/><rect x="14" y="47" width="6" height="40" rx="2" stroke="#678987" fill="#7ba49b"/></svg></div>'
+}
+function choose(id,name,options,selected,label){
+ return '<label>'+icon(name)+'<select id="'+id+'" aria-label="'+label+'">'+options.map(([val,s])=>'<option value="'+val+'" '+(val===selected?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'
+}
+function render(){
+ const own=occupiedByOthers(),all=rooms.filter(r=>available(r,date,start,minutes,people,own))
+ let room=all.find(r=>r.name===chosen)||all[0]
+ chosen=room?.name||''
+ channel?.postMessage({type:'selection',value:tab==='mine'?{tab}:{tab,date,start,people,minutes,room:chosen}})
+ document.querySelector('header').innerHTML='<div class="brand"><span class="logo">'+icon('calendar')+'</span>留座</div><nav><button data-tab="plan" aria-current="'+(tab==='plan')+'">会议室</button><button data-tab="mine" aria-current="'+(tab==='mine')+'">我的预订'+(own.length?'<small>'+own.length+'</small>':'')+'</button></nav><span class="hint">'+icon('lock')+'仅本机模拟</span>'
+ const main=document.querySelector('main')
+ if(tab==='mine'){
+   main.innerHTML='<div class="row"><h1>我的预订</h1><button data-tab="plan" class="ghost">预订会议室</button></div><div class="list">'+
+    (own.map((b,i)=>'<div class="booking"><div class="stamp">'+b.date.slice(5).replace('-',' / ')+'<small>'+weekday(b.date)+'</small></div><div><h3>'+esc(b.topic)+'</h3><p class="muted">'+when(b.start,b.minutes)+'　·　'+esc(b.room)+'　·　'+b.people+' 人</p></div><div class="actions">'+
+      (cancel===i?'<button class="ghost" data-cancel="-1">保留</button><button class="ghost danger" data-remove="'+i+'">确认取消</button>':'<button class="ghost" data-locate="'+i+'">查看排期</button><button class="ghost" data-edit="'+i+'">修改</button><button class="ghost" data-cancel="'+i+'">取消预订</button>')+'</div></div>').join('')||
+      '<div class="empty">'+icon('calendar')+'还没有预订<button class="ghost" data-tab="plan">查看空闲会议室</button></div>')+'</div>'
+   return
+ }
+ const filters=choose('time','clock',range(20).map(i=>[9+i/2,clock(9+i/2)]),start,'开始时间')+choose('minutes','time',[30,60,90,120].map(n=>[n,n+' 分钟']),minutes,'时长')+choose('people','people',range(12).map(i=>[i+1,(i+1)+' 人']),people,'人数')
+ const days=range(7).map(i=>{const d=day(i);return '<button data-date="'+d+'" class="'+(date===d?'active':'')+'">'+(i===0?'今天':i===1?'明天':weekday(d))+'<b>'+Number(d.slice(8))+'</b></button>'}).join('')
+ const schedule=rooms.map(r=>'<div class="track '+(r===room?'chosen':'')+'"><div><h3>'+r.name+'</h3><span class="cap">'+icon('people')+r.n+' 人　·　'+r.floor+'</span></div><div class="rail">'+range(20).map(i=>{
+    const t=9+i/2,field=occupied(r,date,t,own),mark=field||(r.n<people?'small':room===r&&t>=start&&t<start+minutes/60?'sel':'free')
+    const tip=r.name+' '+clock(t)+' '+({mine:'我已预订',busy:'不可选',free:'选择',sel:'已选择',small:'座位不足'})[mark]
+    return '<button data-room="'+r.name+'" data-start="'+t+'" title="'+tip+'" aria-label="'+tip+'" class="'+mark+'" '+(field||mark==='small'?'disabled':'')+'></button>'
+ }).join('')+'</div></div>').join('')
+ const detail=room?seats(room.n)+'<h2>'+room.name+'　<span class="muted">'+room.floor+' · '+room.n+' 人间</span></h2><div class="detail">'+room.tags.map(x=>'<span>'+x+'</span>').join('')+'</div><div class="when">'+icon('clock')+fmt(date)+'　'+when(start,minutes)+'</div><small>会议主题</small><input id="topic" class="topic" maxlength="40" value="'+esc(topic)+'" placeholder="团队讨论（选填）" aria-label="会议主题"><button class="ok" data-book="yes">'+(editing?'确认修改':'确认预订')+'</button><p class="line">仅保存在本机，不会发送邀请</p>':
+ '<div class="empty">'+icon('clock')+'这个时段没有合适的房间<button class="ghost" data-next="1">帮我找下一个空档</button></div>'
+ main.innerHTML='<div class="row"><h1>'+date.slice(0,4)+' 年 '+Number(date.slice(5,7))+' 月</h1><div class="tabs"><button data-date="'+day(0)+'" class="'+(date===day(0)?'current':'')+'">今天</button><button data-date="'+day(1)+'" class="'+(date===day(1)?'current':'')+'">明天</button></div></div>'+
+ '<div class="layout"><section class="plan"><div class="filters">'+filters+'<span class="muted">当前 '+all.length+' 间可订</span></div><div class="date">'+days+'</div><div class="title"><span>会议室</span><div class="hours">'+range(10).map(i=>'<span>'+clock(9+i)+'</span>').join('')+'</div></div>'+schedule+
+ '<div class="legend"><span><i class="free"></i>空闲</span><span><i class="sel"></i>已选</span><span><i class="mine"></i>我的预订</span><span><i class="busy"></i>不可订</span></div></section><aside><div class="row"><h2>'+(editing?'修改预订':'预订详情')+'</h2><span class="muted">北京时间</span></div>'+detail+'</aside></div>'
+}
+function notice(msg){
+ document.querySelector('#toast').textContent=msg
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>document.querySelector('#toast').textContent='',2800)
+}
+function save(state){channel.postMessage({type:'save',state,rev:db.rev})}
+document.addEventListener('input',e=>{if(e.target.id==='topic')topic=e.target.value})
+document.addEventListener('change',e=>{
+ if(e.target.id==='time')start=Number(e.target.value)
+ else if(e.target.id==='minutes')minutes=Number(e.target.value)
+ else if(e.target.id==='people')people=Number(e.target.value)
+ else return
+ render()
+})
+document.addEventListener('click',e=>{
+ const d=e.target.closest('button')?.dataset
+ if(!d)return
+ if(d.tab){tab=d.tab;cancel=-1;if(editing){editing=null;topic=''}}
+ if(d.edit){
+   editing=mine()[+d.edit]
+   if(!editing)return
+   date=editing.date;people=editing.people;start=editing.start;minutes=editing.minutes
+   chosen=editing.room;topic=editing.topic;tab='plan';cancel=-1
+ }
+ if(d.date)date=d.date
+ if(d.room){
+   const r=rooms.find(r=>r.name===d.room)
+   if(!available(r,date,+d.start,minutes,people,occupiedByOthers()))return notice('这个时段无法连续预订 '+minutes+' 分钟')
+   chosen=d.room;start=+d.start
+ }
+ if(d.next){
+  for(let j=0;j<7;j++){
+   const next=day(j)
+   if(next<date)continue
+   for(let i=9;i<19;i+=.5){
+     if(next===date&&i<=start)continue
+     if(rooms.some(r=>available(r,next,i,minutes,people,occupiedByOthers()))){date=next;start=i;return render()}
+   }
+  }
+  return notice('这周没有更晚的空档了')
+ }
+ if(d.book){
+   const data={date,time:clock(start),people,minutes,room:chosen,topic}
+   if(editing)Object.assign(data,{newTopic:topic,topic:editing.topic,originalDate:editing.date,originalTime:clock(editing.start)})
+   const result=invoke({action:editing?'reschedule':'book',phase:'confirm',db,data})
+   if(!result.state)return notice(result.ask||'该时段不可用，请重新选择')
+   return save(result.state)
+ }
+ if(d.cancel)cancel=+d.cancel
+ if(d.remove){cancel=-1;return save({mine:mine().filter((_,i)=>i!==+d.remove)})}
+ if(d.locate){
+   const b=mine()[+d.locate];date=b.date;people=b.people;start=b.start;minutes=b.minutes;tab='plan';cancel=-1
+ }
+ render()
+})
+window.addEventListener('message',function init(e){
+ if(e.source!==parent||!e.ports[0])return
+ window.removeEventListener('message',init)
+ channel=e.ports[0]
+ if(e.data.phase!=='panel'){
+   try{channel.postMessage(invoke(e.data))}catch{channel.postMessage({error:'请检查预订信息'})}
+   return
+ }
+ db=e.data.db
+ if(mine().length)tab='mine'
+ channel.onmessage=e=>{
+   if(e.data?.type==='quote'&&e.ports[0]){
+     const text=tab==='mine'?(mine().map(b=>[b.date,when(b.start,b.minutes),b.room,b.topic,b.people+' 人'].join(' · ')).join('\n')||'还没有预订'):
+       [date,when(start,minutes),'北京时间',people+' 人',chosen?'当前可选 '+chosen:'当前无可用房间','仅排期预览，未预订'].join(' · ')
+     e.ports[0].postMessage(text);e.ports[0].close()
+     return
+   }
+   if(e.data.locate){
+     if(editing){editing=null;topic=''}
+     const pick=e.data.locate
+     if(pick.tab==='mine'){tab='mine';cancel=-1}
+     else if(range(7).some(i=>day(i)===pick.date)){
+       tab='plan';date=pick.date;start=pick.start;minutes=pick.minutes;people=pick.people
+       chosen=pick.room||'';if(pick.topic&&!topic)topic=pick.topic
+     }else return notice('该日期已过期，保留当前排期')
+     render();window.scrollTo(0,0);return
+   }
+   const prior=mine().length
+   db=e.data.db
+   if(e.data.error)notice(e.data.error)
+   else if(mine().length>prior){tab='mine';topic='';notice('已预订，记录保存在本机')}
+   else if(mine().length<prior)notice('已取消预订')
+   else if(prior){tab='mine';notice('已更新预订')}
+   if(editing){editing=null;topic='';tab='mine'}
+   cancel=-1;render()
+ }
+ render()
+})
+</script></body></html>

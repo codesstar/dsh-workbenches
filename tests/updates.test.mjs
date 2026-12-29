@@ -1,0 +1,94 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {generateKeyPairSync,sign} from 'node:crypto'
+import {mkdtemp,mkdir,rm,writeFile,readFile,readdir} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {zipSync} from 'fflate'
+import {channel,hash,manifest,selected} from '../tools/updates/channel.mjs'
+import {stage,latest,trimRuntimes,download,publicBytes} from '../tools/updates/install.mjs'
+
+const {privateKey,publicKey}=generateKeyPairSync('ed25519')
+function bundle(build,extra={},tamper={}){
+  const parts={'tools/launch.mjs':'// test','package.json':'{}','package-lock.json':'{}','out/main/index.js':'// app','start-windows.cmd':'@echo off\r\n','打开工作台.command':'#!/bin/bash\n',...extra}
+  const files=Object.entries(parts).map(([name,value])=>[name,hash(value)])
+  const payload=JSON.stringify({build,channel,files})
+  parts[manifest]=JSON.stringify({payload,signature:sign(null,Buffer.from(payload),privateKey).toString('base64')})
+  return zipSync(Object.fromEntries(Object.entries({...parts,...tamper}).map(([k,v])=>['dataelement-dsh-workbench-preview-a01bcde/'+k,Buffer.from(v)])))
+}
+async function sandbox(t){
+  const dir=await mkdtemp(join(tmpdir(),'dsh-channel-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const setup=async cwd=>{
+    await mkdir(join(cwd,'node_modules'))
+    await writeFile(join(cwd,'node_modules/.preview-ready'),'ok')
+  }
+  return {store:join(dir,'trial-updates'),current:1,zip:bundle(2),publicKey,setup}
+}
+test('discover only final releases in the preview channel',async()=>{
+  const fixture=data=>async (url,options)=>{
+    assert.equal(url,'https://api.github.com/repos/codesstar/dsh-workbenches/releases/latest')
+    assert.equal(options.credentials,'omit')
+    assert.deepEqual(Object.keys(options.headers),['User-Agent'])
+    return Response.json(data)
+  }
+  assert.deepEqual(await latest(fixture({tag_name:'preview-12',body:'更新说明'})),{build:12,notes:'更新说明'})
+  for(const item of [{tag_name:'preview-1',prerelease:true},{tag_name:'preview-1',draft:true},{tag_name:'other-9'},{tag_name:'preview-0'}]){
+    await assert.rejects(latest(fixture(item)),/NETWORK/)
+  }
+})
+test('download a fixed public release without credentials and reject oversized responses',async()=>{
+  const zip=bundle(2)
+  const received=await download(2,async(url,options)=>{
+    assert.equal(url,'https://github.com/codesstar/dsh-workbenches/releases/download/preview-2/DSH-Workbench.zip')
+    assert.equal(options.credentials,'omit')
+    assert.deepEqual(Object.keys(options.headers),['User-Agent'])
+    return new Response(zip)
+  })
+  assert.deepEqual(received,Buffer.from(zip))
+  await assert.rejects(publicBytes('fixture',1000,10,async()=>new Response(zip)),/NETWORK/)
+  await assert.rejects(latest(async()=>new Response('offline',{status:503})),/NETWORK/)
+  assert.throws(()=>download('2/other'),/INVALID_PACKAGE/)
+})
+test('install side by side, preserve profile and advance only after a successful check',async t=>{
+  const input=await sandbox(t)
+  const data=join(input.store,'../session.json')
+  await writeFile(data,'未发送的消息')
+  assert.equal(await stage(input),2)
+  const first=selected(input.store,1,publicKey)
+  assert.equal(first.build,2)
+  assert.equal(selected(input.store,2,publicKey),null)
+  await assert.rejects(stage(input),/OLD/)
+  await assert.rejects(stage({...input,zip:bundle(3),setup:async()=>{throw Error('offline')}}),/PREPARE/)
+  assert.equal(selected(input.store,1,publicKey).dir,first.dir)
+  assert.equal((await readdir(input.store)).length,2)
+  await stage({...input,zip:bundle(3),expected:3})
+  const active=selected(input.store,1,publicKey)
+  assert.equal(active.build,3)
+  await trimRuntimes(input.store,first.dir,publicKey)
+  assert.equal(await readFile(join(first.dir,'node_modules/.preview-ready'),'utf8'),'ok')
+  await trimRuntimes(input.store,active.dir,publicKey)
+  await assert.rejects(readFile(join(first.dir,'node_modules/.preview-ready')),/ENOENT/)
+  assert.equal(selected(input.store,1,publicKey).build,3)
+  assert.equal(await readFile(data,'utf8'),'未发送的消息')
+})
+test('reject modified contents, unknown signer, extra entries and wrong versions before setup',async t=>{
+  const input=await sandbox(t)
+  let called=false
+  for(const patch of [{zip:bundle(2,{}, {'tools/launch.mjs':'wrong'})},{zip:bundle(2,{}, {'other':'wrong'})},
+    {expected:4},{publicKey:undefined},{zip:Buffer.from('not a ZIP')},{zip:bundle(1)}]){
+    await assert.rejects(stage({...input,...patch,setup:()=>{called=true}}),/INVALID_PACKAGE|OLD/)
+  }
+  assert.equal(called,false)
+})
+test('reject unsafe paths and verify the active build again at launch',async t=>{
+  const input=await sandbox(t)
+  for(const path of ['../bad','C:/other','dir/..\\item','a/con','node_modules/other','package.JSON']){
+    await assert.rejects(stage({...input,zip:bundle(2,{[path]:'1'})}),/INVALID_PACKAGE/)
+  }
+  await stage(input)
+  const active=selected(input.store,1,publicKey)
+  await writeFile(join(active.dir,'tools/launch.mjs'),'changed')
+  assert.throws(()=>selected(input.store,1,publicKey),/INVALID_PACKAGE/)
+  assert.equal(await stage({...input,zip:bundle(3)}),3)
+})
