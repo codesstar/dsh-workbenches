@@ -17,10 +17,6 @@ jobs:
         include:
           - runner: macos-15
             package: DSH-Desktop-mac-arm64.dmg
-          - runner: macos-15-intel
-            package: DSH-Desktop-mac-x64.dmg
-          - runner: windows-latest
-            package: DSH-Desktop-win-x64-Setup.exe
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     env:
@@ -106,7 +102,7 @@ jobs:
           [[ "$TAG" =~ ^preview-[0-9]+$ ]]
           test "$(gh release view "$TAG" --json isDraft,targetCommitish --jq 'select(.isDraft==true) | .targetCommitish')" = "$GITHUB_SHA"
           cd installers
-          files=(DSH-Desktop-mac-arm64.dmg DSH-Desktop-mac-x64.dmg DSH-Desktop-win-x64-Setup.exe)
+          files=(DSH-Desktop-mac-arm64.dmg)
           sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" "${files[@]}" SHA256SUMS.txt --clobber

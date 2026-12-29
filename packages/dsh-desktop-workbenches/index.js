@@ -264,9 +264,13 @@ export function apply(ctx, config) {
             if(!await scoped.sessionPersistence.stat(sessionId)){
               const message=(role,text,source)=>({id:randomUUID(),role,source,content:[{type:'text',text}]})
               const seed=[
-                {type:'model/selection',data:scoped.agentDefaultModel.currentSelection()},
                 {type:'turn/start',data:{turn:1}},
                 {type:'step/start',data:{turn:1,step:1}},
+                // Match the DSH first-step contract. Without a system head a
+                // resumed example can be written but fails replay after restart.
+                {type:'system/message',surfaceOp:'append',data:{turn:1,step:1,message:{
+                  id:randomUUID(),role:'system',content:[],source:{kind:'system-prompt',sections:[]}
+                }}},
                 {type:'user/message',surfaceOp:'append',data:message('user',prompt,{kind:'user'})},
                 {type:'assistant/message',surfaceOp:'append',data:{turn:1,step:1,stream:[],message:message('assistant',answer,{kind:'model',provider:'local-example',model:'预置示例'})}},
                 {type:'step/end',data:{turn:1,step:1}},

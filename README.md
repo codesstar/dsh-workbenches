@@ -1,16 +1,15 @@
 # DSH Desktop 体验版
 
-**[Mac · M 系列芯片](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Desktop-mac-arm64.dmg)　[Mac · Intel 芯片](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Desktop-mac-x64.dmg)　[Windows · x64](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Desktop-win-x64-Setup.exe)**
+**[下载 Mac 安装包 · Apple 芯片](https://github.com/codesstar/dsh-workbenches/releases/latest/download/DSH-Desktop-mac-arm64.dmg)**
 
-选一个安装包就够了。打开 DSH Desktop Preview，左侧能看到普通会话、工作台市场和预装的轻发、反馈箱、思维导图、留座。无需安装 Node.js，也不用下载源码。
+打开 DSH Desktop Preview，左侧能看到普通会话、工作台市场和预装的轻发、反馈箱、思维导图、留座。无需安装 Node.js，也不用下载源码。
 
 ## 第一次打开
 
 - **Mac**　在苹果菜单点「关于本机」看芯片。双击下载的 DMG，把 DSH Desktop Preview 拖到「应用程序」，再从那里打开。支持 macOS 13 及以上。
-- **Windows**　双击下载的 Setup.exe，按提示安装。从桌面或开始菜单打开 DSH Desktop Preview。
 - **对话和看图**　点左下角「设置 → 模型」，选已有服务，或点「添加模型提供商」。保存后回到新会话选模型。发图要选支持图片的模型。暂时没配好也能手动操作工作台。
 
-这份体验版独立保存数据，可以和正式版一起用。Mac 版尚未做 Apple 公证，Windows 版没有发布者证书。系统可能提示来源未验证。若公司电脑限制安装，请联系管理员。
+这份体验版独立保存数据，可以和正式版一起用。这次提供的是 Apple 芯片 Mac 安装包，尚未做 Apple 公证。系统可能提示来源未验证。若公司电脑限制安装，请联系管理员。
 
 **跟着蓝框试一次。** 点左侧「工作台」，在「反馈箱」旁点「打开」。右下角的气泡里有「试一试」，可以问这台能帮你做什么。再点顶部「反馈箱」，选「会话」，发一句话。还没配模型时，点「预览本机卡片」就能接着试。
 
