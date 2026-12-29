@@ -72,6 +72,8 @@ done
 
 把 `DSH_TEST_DESKTOP` 设为安装后的程序路径。测试直接运行该程序，不传项目路径。用 `DSH_SAMPLE_NO_KEY=1` 运行 `node tests/run.mjs settings` 和 `node tests/run.mjs tour`，检查空白环境、添加模型入口和本机卡片。取消这个环境变量后再跑 tour，覆盖配置模型后的对话和回跳。
 
+用 `DSH_SAMPLE_NO_KEY=1 node tests/run.mjs floating` 检查四个工作台。依次从标题拖动、单击新建、输入草稿、点回正文，再展开核对位置和草稿。反馈箱还会检查保存批注、窄屏布局和继续选取。用 `DSH_SAMPLE_NO_KEY=1 node tests/run.mjs glance` 检查留座里的排期、表单焦点和收起方式。
+
 ## 体验版更新
 
 DMG 和 EXE 安装的应用检查 GitHub 最新版，只有对应系统和芯片的安装包准备好才提示更新。点下载后，退出体验版并安装新版。体验数据在应用之外，升级沿用原目录。

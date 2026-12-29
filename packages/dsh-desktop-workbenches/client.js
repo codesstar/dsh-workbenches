@@ -2011,9 +2011,14 @@ function styleMap(tree){
         if(event.source!==parent||event.data?.phase!=='panel'||!event.ports[0])return
         window.removeEventListener('message',connect)
         const port=event.ports[0]
-        window.addEventListener('pointerdown',e=>{
-          if(e.isTrusted&&e.isPrimary&&e.button===0)port.postMessage({type:'panel-press'})
-        },{capture:true,passive:true})
+        let pressed=false
+        const press=e=>{
+          if(!e.isTrusted||e.isPrimary===false||e.button!==0)return
+          if(e.type==='pointerdown'||!pressed)port.postMessage({type:'panel-press'})
+          pressed=e.type!=='click'
+        }
+        for(const name of ['pointerdown','mousedown','click'])window.addEventListener(name,press,{capture:true,passive:true})
+        window.addEventListener('pointercancel',()=>{pressed=false})
       })
     </script>`
     function extSource(id,panel=false){
@@ -3495,9 +3500,9 @@ return {draft,initial,storageKey}})()
       }
       const options=[{label:'在这里能做什么？',prompt:'这个工作台能帮我做什么？举两个我能直接试的例子。'},...examples]
       return h(React.Fragment,null,
-        title&&h('button',{type:'button',className:'vlTarget dirQuote',onClick:quote,title:'只把当前内容放进输入框，发送前可以移除'},noteIcon('quote',14),title),
+        title&&h('button',{type:'button',className:'vlTarget dirQuote','aria-label':title,onClick:quote,title:'只把当前内容放进输入框，发送前可以移除'},noteIcon('quote',14),title),
         h('div',{className:'tryDesk',ref:root},
-          h('button',{type:'button',className:'vlTarget tryButton','aria-expanded':open,onClick:()=>{warn('');set(!open)}},
+          h('button',{type:'button',className:'vlTarget tryButton','aria-label':'试一试',title:'试一试','aria-expanded':open,onClick:()=>{warn('');set(!open)}},
             areaGlyph('M4 12l7-2 2-7 2 7 6 2-6 2-2 7-2-7zM4 3v5M1.5 5.5h5',14),'试一试'),
           open&&h('div',{className:'tryMenu',role:'group','aria-label':'试一试'},
             h('div',null,active.title,h('span',null,'点选填入，发送前可改')),
@@ -3514,7 +3519,7 @@ return {draft,initial,storageKey}})()
       return h(React.Fragment,null,
         
         details?.sid===sid&&duoAllows(service,sid,qfId)&&h(WritingDialog,{service,sid,key:details.key,details}),
-        quote&&h('button',{type:'button',className:'vlTarget dirQuote',
+        quote&&h('button',{type:'button',className:'vlTarget dirQuote','aria-label':both('引用当前稿件','Quote draft'),
           title:both('将整篇稿件放进输入框，发送前可移除','Add this draft before sending'),onClick:quote},
           noteIcon('quote',14),both('引用当前稿件','Quote draft')),
         active&&enabled(service,sid,active.id)&&h(TryDesk,{service,sid,active}),
@@ -4378,38 +4383,24 @@ return {draft,initial,storageKey}})()
       const {sid,floating,glance}=layout
       React.useLayoutEffect(()=>{
         if(!floating)return
-        const chat=head.current.parentElement,host=chat.parentElement
         if(glance){setMenu(false);return}
-        const pane=host.querySelector('.paContent:not([hidden])')
-        if(!pane)return
-        const shrink=()=>{
-          if(pane.hidden||host.hasAttribute('data-adjusting')||host.hasAttribute('data-note-writing'))return
-          ds.glance(id,sid)
-        }
-        // Only a primary press in the workbench should fold the floating chat.
-        // Scrolling, changing apps and using chat controls must leave it open.
-        const down=e=>{if(e.isPrimary&&e.button===0)shrink()}
-        pane.addEventListener('pointerdown',down,true)
-        pane.addEventListener('dsh-panel-press',shrink)
-        // Bind directly only to first-party, same-origin pages.
-        const frames=new Map()
-        const bind=frame=>{
-          if(!frame.matches?.('.vQingfa iframe,.paBid iframe,.mapFrame'))return
-          const prev=frames.get(frame)
-          prev?.removeEventListener('pointerdown',down,true)
-          const doc=frame.contentDocument
-          if(doc)doc.addEventListener('pointerdown',down,true)
-          frames.set(frame,doc)
-        }
-        const loaded=e=>bind(e.target)
-        pane.addEventListener('load',loaded,true)
-        pane.querySelectorAll('iframe').forEach(bind)
-        return ()=>{
-          pane.removeEventListener('pointerdown',down,true)
-          pane.removeEventListener('dsh-panel-press',shrink)
-          pane.removeEventListener('load',loaded,true)
-          for(const doc of frames.values())doc?.removeEventListener('pointerdown',down,true)
-        }
+        const host=head.current.parentElement.parentElement
+        // The shell survives workbench switches, lazy iframe loading and native
+        // editor remounts. A press must still reach the control underneath.
+        const shell=host.closest('.dshWbFrame')
+        return watchNotePages(shell,(doc,frame)=>{
+          const down=e=>{
+            if(e.type!=='dsh-panel-press'&&(e.isPrimary===false||e.button!==0))return
+            if(host.hasAttribute('data-adjusting')||host.hasAttribute('data-note-writing'))return
+            const node=frame||e.target
+            if(!node?.isConnected||node.closest?.('[hidden],.dshWbConversation,.vnStage,.vnSurface,.paShot,.tsBar,.vTools'))return
+            if(!node.closest?.('.paPane,.vBar')&&node!==host)return
+            ds.glance(id,sid)
+          }
+          const events=['pointerdown','mousedown','click','dsh-panel-press']
+          for(const type of events)doc.addEventListener(type,down,{capture:true,passive:true})
+          return ()=>{for(const type of events)doc.removeEventListener(type,down,true)}
+        })
       },[ds,id,sid,floating,glance])
     }
     function GlanceTimer({start,t}){
@@ -4554,39 +4545,59 @@ return {draft,initial,storageKey}})()
         }
       },[id,floating,glance,icon])
       const moved=React.useRef(false)
-      const pointer=resize=>({
-        onPointerDown:e=>{
-          if(!e.isPrimary||e.button!==0||!glance&&e.target.closest('button,.vpPanel'))return
+      React.useLayoutEffect(()=>()=>drag.current?.finish(),[id,layout.sid,floating,glance,icon])
+      const pointer=resize=>{
+        const start=e=>{
+          if(e.isPrimary===false||e.button!==0||!rect.current||e.target.closest('.vfMin,.vpPanel'))return
+          if(e.type==='mousedown'&&drag.current)return
+          drag.current?.finish()
           moved.current=false
+          const host=head.current.parentElement.parentElement
+          const grip=e.target.closest('.vfTitle')||e.currentTarget
+          const pointerId=e.pointerId,mouse=pointerId==null
+          const x0=e.clientX,y0=e.clientY,r=rect.current
+          const move=ev=>{
+            if(!mouse&&ev.pointerId!==pointerId)return
+            if(ev.buttons===0){finish();return}
+            const dx=ev.clientX-x0,dy=ev.clientY-y0
+            if(!moved.current){
+              if(Math.hypot(dx,dy)<5)return
+              moved.current=true
+              setMenu(false)
+              host.dataset.adjusting=resize?'resize':'move'
+            }
+            const {width,height,edge,base}=floatBounds(host)
+            const w=resize?Math.min(width-r.x-edge,Math.max(324,r.w+dx)):r.w
+            const h=resize?Math.min(height-r.y-base,Math.max(332,r.h+dy)):r.h
+            const x=resize?r.x:Math.max(edge,r.x+dx),y=resize?r.y:Math.max(edge,r.y+dy)
+            if(resize)ds.windows.set(id,{w,h})
+            moveAnchor(host,ds,id,x+w-anchorSize,y+h-anchorSize)
+            reposition.current()
+          }
+          const up=ev=>{if(mouse||ev.pointerId===pointerId)finish()}
+          const finish=()=>{
+            if(drag.current?.finish!==finish)return
+            drag.current=null
+            delete host.dataset.adjusting
+            for(const [target,name,fn] of listeners)target.removeEventListener(name,fn,true)
+            if(!mouse&&grip.hasPointerCapture(pointerId))grip.releasePointerCapture(pointerId)
+            if(moved.current)ds.save()
+          }
+          const listeners=[[window,mouse?'mousemove':'pointermove',move],[window,mouse?'mouseup':'pointerup',up],
+            [window,'blur',finish],[document,'visibilitychange',finish]]
+          if(!mouse)listeners.push([window,'pointercancel',up],[grip,'lostpointercapture',up])
+          drag.current={finish}
+          for(const [target,name,fn] of listeners)target.addEventListener(name,fn,true)
+          // Capture the title button itself so a short press still opens its menu.
+          if(!mouse)try{grip.setPointerCapture(pointerId)}catch{} // Window listeners still handle release.
           e.preventDefault()
-          setMenu(false)
-          const box=head.current.parentElement
-          drag.current={pointer:e.pointerId,x:e.clientX,y:e.clientY,from:rect.current,host:box.parentElement}
-          drag.current.host.dataset.adjusting=resize?'resize':'move'
-          e.currentTarget.setPointerCapture(e.pointerId)
-        },
-        onPointerMove:e=>{
-          const d=drag.current
-          if(!d||e.pointerId!==d.pointer||!e.currentTarget.hasPointerCapture(e.pointerId))return
-          const dx=e.clientX-d.x,dy=e.clientY-d.y,r=d.from
-          if(!moved.current&&Math.hypot(dx,dy)<5)return
-          moved.current=true
-          const {width,height,edge,base}=floatBounds(d.host)
-          const w=resize?Math.min(width-r.x-edge,Math.max(324,r.w+dx)):r.w
-          const h=resize?Math.min(height-r.y-base,Math.max(332,r.h+dy)):r.h
-          const x=resize?r.x:Math.max(edge,r.x+dx),y=resize?r.y:Math.max(edge,r.y+dy)
-          if(resize)ds.windows.set(id,{w,h})
-          moveAnchor(d.host,ds,id,x+w-anchorSize,y+h-anchorSize)
-          reposition.current()
-        },
-        onLostPointerCapture:()=>{
-          if(drag.current){delete drag.current.host.dataset.adjusting;drag.current=null;ds.save()}
         }
-      })
+        return {onPointerDown:start,onMouseDown:start}
+      }
       return h(React.Fragment,null,
         h('div',{ref:head,className:'vfHead','data-dsh-no-drag':'',...(floating?pointer(false):{}),title:floating?t('move'):undefined},
           h('div',{className:'vfSwitch',ref:root},
-            h('button',{type:'button',className:'vfTitle','aria-haspopup':'dialog','aria-expanded':menu,title:layout.title+' · '+t('switch'),onClick:()=>setMenu(v=>!v)},
+            h('button',{type:'button',className:'vfTitle','aria-haspopup':'dialog','aria-expanded':menu,title:layout.title+' · '+t('switch'),onClick:e=>{if(!e.detail||!moved.current)setMenu(v=>!v);moved.current=false}},
               layout.running&&h('i',null),h('span',null,layout.title||labels('new')),pg('down',13)),
             menu&&h(ProjectPanel,{key:layout.sid,service,entry,sid:layout.sid,t:labels,root,close:()=>setMenu(false)})),
           h('button',{type:'button',className:'vfMin',title:t('min'),'aria-label':t('min'),onClick:()=>layout.show('icon')},areaGlyph('M5 12h14',16))),
@@ -5282,6 +5293,7 @@ return {draft,initial,storageKey}})()
       const bind=frame=>{
         if(frame&&!frame.matches?.('.vQingfa iframe,.paBid iframe,.mapFrame'))return
         remove.get(frame)?.()
+        remove.delete(frame)
         const doc=frame?frame.contentDocument:pane
         if(!doc)return
         const off=handler(doc,frame)
@@ -5291,7 +5303,18 @@ return {draft,initial,storageKey}})()
       pane.querySelectorAll('iframe').forEach(bind)
       const onload=e=>{if(e.target.localName==='iframe')bind(e.target)}
       pane.addEventListener('load',onload,true)
-      return ()=>{pane.removeEventListener('load',onload,true);for(const off of remove.values())off()}
+      // A cached frame can be inserted after its load event. Drop bindings
+      // to detached documents so they cannot affect a different workbench.
+      const observer=new MutationObserver(changes=>{
+        for(const [frame,off] of remove)if(frame&&!pane.contains(frame)){off();remove.delete(frame)}
+        for(const change of changes)for(const node of change.addedNodes){
+          if(node.nodeType!==1||!pane.contains(node))continue
+          if(node.localName==='iframe')bind(node)
+          else node.querySelectorAll('iframe').forEach(bind)
+        }
+      })
+      observer.observe(pane,{childList:true,subtree:true})
+      return ()=>{observer.disconnect();pane.removeEventListener('load',onload,true);for(const off of remove.values())off()}
     }
 
     // Buttons hold a reference to this draft item, never its displayed number.
@@ -5762,7 +5785,7 @@ return {draft,initial,storageKey}})()
           if(step.old&&!old){edit(v=>({...v,error:t('gone')}));return}
           if(!saveNote(service,input,entry,sid,step.target,body,old,t))throw Error('refused')
           initial.current.committed=true
-          version.current++;edit(null);hide(false);refresh();draft()
+          version.current++;edit(null);select(false);preview(null);hide(false);refresh();draft()
         }catch{edit(v=>({...v,error:t('busy')}))}
       }
       const remove=which=>{
@@ -5995,10 +6018,13 @@ return {draft,initial,storageKey}})()
           }},hover.label))
         }
       }
-      const visible=active&&pane&&host&&!pending
+      // A saved note stays in the native draft. When chat folds, keep
+      // only the one-line preview, not a second floating toolbar.
+      const annotating=active&&(!layout.glance||selecting||!!step)
+      const visible=annotating&&pane&&host&&!pending
       return h(React.Fragment,null,
-        h('div',{className:'paShot'},h('button',{type:'button',ref:buttonRef,title:active?t('exit'):t('hint'),'aria-label':t('annotate'),'aria-pressed':active,
-          'data-annotation':t('annotate'),onClick:()=>active?stop():begin(true)},noteIcon('mark',17))),
+        h('div',{className:'paShot'},h('button',{type:'button',ref:buttonRef,title:annotating?t('exit'):t('hint'),'aria-label':t('annotate'),'aria-pressed':annotating,
+          'data-annotation':t('annotate'),onClick:()=>annotating?stop():begin(true)},noteIcon('mark',17))),
         pending&&notePortal(h('div',{className:'vnSr',role:'status'},t('capturing'))),
         visible&&notePortal(h('div',{className:'vnStage','data-dsh-no-drag':'',style:{left:pane.offsetLeft,top:pane.offsetTop,width:pane.clientWidth,height:pane.clientHeight}},
           chooseLayer,...marks),pane.parentElement),
@@ -9515,17 +9541,23 @@ body:has(>.rsRegion,>.paMarkLayer) .bwFloatingLayer[popover]{display:none!import
 .paPane .vnStage button.vnPin:disabled{opacity:1}
 .paPane .vnStage button.vnPin:not(:disabled):hover{filter:brightness(1.12);transform:translateY(-1px)}
 .dshWbBody[data-note-capture] .dshWbConversation,body:has(.dshWbBody[data-note-capture]) .bwFloatingLayer[popover]{visibility:hidden!important;opacity:0;pointer-events:none}
-.dshWbBody[data-review-view=notes][data-noting][data-float=yes]:not([data-glance])>.dshWbConversation{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,Canvas) 85%,var(--dsw-alias-bg-base,Canvas));corner-shape:round;border-radius:22px;border-color:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent)}
-.dshWbBody[data-noting]:not([data-glance]) .vfHead{height:42px}
-.dshWbBody[data-noting][data-float=yes]>.dshWbConversation [data-phase]:has([data-slot="conversation.chat.flow"]){background:transparent}
-.dshWbBody[data-noting] [data-composer-seat]{background:var(--dsw-alias-bg-layer-2,Canvas)}
+/* Keep the native workspace, model and send controls at the bottom in a
+   new conversation too. The welcome area yields space to the actual draft. */
+.dshWbBody[data-float=yes]:not([data-glance]) .dshWbConversation [data-phase=hero] [data-conversation-scroll]{justify-content:flex-start}
+.dshWbBody[data-float=yes]:not([data-glance]) .dshWbConversation [data-phase=hero] [data-composer-seat]{flex:1 0 auto;background:transparent}
+.dshWbBody[data-float=yes]:not([data-glance]) .dshWbConversation [data-phase=hero] [class*="_composerHero"]{flex:1 0 auto;padding-bottom:15px}
+.dshWbBody[data-float=yes]:not([data-glance]) .dshWbConversation [data-phase=hero] [class*="_composerHero"]>div:first-child{
+  display:flex;align-items:center;justify-content:center;flex:1 1 0;min-height:0;overflow:hidden;margin:0
+}
+.dshWbBody[data-float=yes] :is(.vfHead,.vfTitle,.vfTitle *,.vfResize,.vgResume,.vBubble){-webkit-app-region:no-drag;touch-action:none;user-select:none}
+.dshWbBody[data-float=yes] .vfHead .vfTitle{cursor:grab}
+.dshWbBody[data-adjusting=move] .vfHead .vfTitle{cursor:grabbing}
 .dshWbBody[data-noting] [data-composer-input] [data-quote-preview]{border-radius:9px}
 .dshWbBody[data-float=yes]:not([data-mini]) .vPrivacy{isolation:isolate;position:relative}
 .dshWbBody[data-float=yes]:not([data-mini]) .vPrivacy::before{
   content:"";position:absolute;inset:-22px -22px -10px;pointer-events:none;z-index:-1;
   background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-base,Canvas) 20px)
 }
-.dshWbBody[data-noting][data-float=yes]:not([data-mini]) .vfHead{border-bottom:1px solid var(--dsw-alias-border-l2)}
 @media(max-width:845px){
  .dshWbBody[data-note-writing][data-float=yes]>.dshWbConversation,body:has(.dshWbBody[data-note-writing])>.vnTools{visibility:hidden!important;pointer-events:none}
 }
@@ -10084,6 +10116,12 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .dirOptions [data-draft=cancel]{border-color:transparent;background:none}
 .dirOptions button:disabled{opacity:.55}
 .dirQuote{gap:5px;white-space:nowrap}
+@container workbench-conversation (max-width:482px){
+ .dshWbConversation [class*="_heroWorkspaceRow"] .vlInline button.dirQuote{font-size:0;gap:0;width:28px;justify-content:center}
+}
+@container workbench-conversation (max-width:390px){
+ .dshWbConversation [class*="_heroWorkspaceRow"] .vlInline button.tryButton{font-size:0;gap:0;width:28px;justify-content:center}
+}
 .dirFrom{font-size:12px;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:6px}
 @media(max-width:570px){.dirOptions{gap:6px}.dirOptions button{padding:7px 9px}.dirOptions [data-draft=cancel]{padding:6px}}
 .smReceipt header .dirFrom:not(.bwTile){flex:0 0 auto;min-width:auto}

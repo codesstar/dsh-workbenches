@@ -66,6 +66,9 @@ jobs:
           $binary = Join-Path $env:LOCALAPPDATA 'Programs\DSH Desktop Preview\DSH Desktop Preview.exe'
           if (!(Test-Path $binary)) { throw "Missing installed app" }
           "DSH_TEST_DESKTOP=$binary" >> $env:GITHUB_ENV
+      - run: node tests/run.mjs floating
+        env:
+          DSH_SAMPLE_NO_KEY: "1"
       - run: node tests/run.mjs settings
         env:
           DSH_SAMPLE_NO_KEY: "1"
