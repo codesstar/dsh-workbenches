@@ -1,56 +1,121 @@
 name: Windows preview
 on:
   workflow_dispatch:
-    inputs:
-      previewOnly:
-        description: Run the tour, four workbench card flows, privacy, and desktop controls
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
-  open:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env:
-      npm_config_replace_registry_host: always
-      npm_config_registry: https://registry.npmjs.org
+  downloaded:
+    if: github.repository == 'codesstar/dsh-workbenches' && github.ref == 'refs/heads/release/windows-x64'
+    runs-on: windows-2025
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: node tools/launch.mjs --check
-      - run: node --test tests/registry.test.mjs tests/updates.test.mjs
-      - run: node tests/run.mjs updates
-      - run: node tests/run.mjs smoke
-      - run: node tests/run.mjs tour
-      - run: node tests/run.mjs current
-      - run: node tests/run.mjs library
-      - run: node tests/run.mjs retitle
-      - run: node tests/run.mjs revise
-      - run: node tests/run.mjs rednote
-      - run: node tests/run.mjs glance
-      - run: node tests/run.mjs rename
-      - run: node tests/run.mjs inbox-list
-      - if: ${{ !inputs.previewOnly }}
-        run: node tests/run.mjs quick
-      - if: ${{ !inputs.previewOnly }}
-        run: node tests/run.mjs choice
-      - if: ${{ !inputs.previewOnly }}
-        run: node tests/run.mjs association
-      - if: ${{ !inputs.previewOnly }}
-        run: node tests/run.mjs mention
-      - if: ${{ !inputs.previewOnly }}
-        run: node tests/run.mjs guards
-      - name: Inspect references and image payloads in all four workbenches
-        if: ${{ !inputs.previewOnly }}
+      - name: Download anonymously with the link sent to users
         shell: pwsh
         run: |
-          foreach ($desk in 'qf','fb','map','seat') {
-            $env:CASE = $desk
-            node tests/run.mjs inside
+          $asset = 'DSH-Desktop-win-x64-Setup.exe'
+          $repo = 'codesstar/dsh-workbenches'
+          $info = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest"
+          if ($info.tag_name -notmatch '^preview-([1-9][0-9]*)$') { throw "Unexpected version" }
+          $build = $Matches[1]
+          $expected = ($info.assets | Where-Object name -eq $asset).digest
+          if (!$expected) { throw 'No release asset' }
+          curl.exe --fail --location --retry 3 --silent --show-error "https://github.com/$repo/releases/latest/download/$asset" -o $asset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ("sha256:$hash" -ne $expected) { throw 'Bad installer digest' }
+          "Matched Windows installer $hash"
+          "BUILD_NUMBER=$build" >> $env:GITHUB_ENV
+          "SETUP_PATH=$((Resolve-Path $asset).Path)" >> $env:GITHUB_ENV
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.63.0
+      - name: Verify start, updates and a draft through an in-place reinstall
+        shell: pwsh
+        run: |
+          @'
+          const {chromium}=require('playwright-core')
+          const {spawn}=require('node:child_process')
+          const {setTimeout:wait}=require('node:timers/promises')
+          const assert=require('node:assert/strict')
+          ;(async()=>{
+            const env={...process.env,PATH:process.env.SystemRoot+'\\System32;'+process.env.SystemRoot}
+            for(const k of Object.keys(env))if(/^(DSH_|GH_|GITHUB_|NODE_|BISHENG_|ACTIONS_|RUNNER_|npm_)/i.test(k))delete env[k]
+            const proc=spawn(process.argv[2],['--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--lang=zh-CN'],{env,stdio:['ignore','ignore','pipe']})
+            let url,browser
+            proc.stderr.on('data',chunk=>{const m=chunk.toString().match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[a-z0-9-]+)/);if(m)url=m[1]})
+            try{
+              for(let i=0;i<160&&!url&&proc.exitCode===null;i++)await wait(250)
+              assert.ok(url,'No desktop renderer')
+              browser=await chromium.connectOverCDP(url)
+              const c=browser.contexts()[0]
+              let p
+              for(let i=0;i<200;i++){
+                p=c.pages().find(x=>x.url().startsWith('dsh-app://app/'))
+                if(p&&await p.locator('.dshWbWorkbenchHome').first().isVisible())break
+                await wait(300)
+              }
+              assert.ok(p)
+              p.setDefaultTimeout(20000)
+              const pass=Number(process.argv[3])
+              const first=s=>p.locator(s).filter({visible:true}).first()
+              const tap=async s=>{await first(s).click();await wait(300)}
+              await wait(2000)
+              if(await first('[data-tour-skip]').count())await tap('[data-tour-skip]')
+              if(await first('.tsTitle').count()&&await first('.vQingfa iframe').count()){
+                await tap('.tsTitle')
+                await tap('.tsTab[data-target=chat]')
+              }
+              if(!await first('.bwDirectory').count())await tap('.dshWbWorkbenchHome')
+              await first('.bwRow .bwUse.open').waitFor()
+              await p.waitForFunction(()=>document.querySelectorAll('.bwRow .bwUse.open').length===4)
+              console.log('PASS',pass,'four native workbenches')
+              if(pass===1){
+                await tap('.wbCheck')
+                await first('dialog.wbUpd[open]').waitFor()
+                await p.waitForFunction(()=>document.querySelector('dialog.wbUpd[open]')?.innerText.includes('已是最新版'),null,{timeout:45000})
+                const state=await p.evaluate(()=>window.previewUpdates.request('state'))
+                assert.equal(state.current,Number(process.env.BUILD_NUMBER))
+                assert.ok(state.portable&&state.enabled&&state.checked&&!state.available&&!state.error)
+                await p.screenshot({path:'windows-update.png'})
+                await p.keyboard.press('Escape')
+                console.log('PASS native update check on Windows, build',state.current)
+              }
+              await tap('[data-duo="local:dsh-qingfa"] .bwUse.open')
+              const content=p.frameLocator('.vQingfa iframe').locator('#content')
+              await content.waitFor()
+              await wait(1100)
+              const msg='Windows 体验 · 保留这条未发布的轻发草稿'
+              if(pass===1){await content.fill(msg);await wait(2300)}
+              assert.ok((await content.evaluate(e=>e.value??e.innerText)).includes(msg))
+              console.log('PASS',pass===1?'saved local draft':'draft survived reinstall')
+              await p.screenshot({path:'windows-draft-'+pass+'.png'})
+            }finally{
+              if(browser){
+                const session=await browser.newBrowserCDPSession().catch(()=>null)
+                await session?.send('Browser.close').catch(()=>{})
+                await browser.close().catch(()=>{})
+              }
+              for(let i=0;i<24&&proc.exitCode===null&&proc.signalCode===null;i++)await wait(250)
+              if(proc.exitCode===null&&proc.signalCode===null)proc.kill()
+            }
+          })().catch(e=>{console.error(e);process.exitCode=1})
+          '@ | Set-Content 'verify.cjs' -Encoding utf8
+          foreach ($pass in 1,2) {
+            $p = Start-Process $env:SETUP_PATH -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -PassThru -Wait
+            if ($p.ExitCode -ne 0) { throw "Setup exit $($p.ExitCode)" }
+            $folder = if ($pass -eq 1) { 'Programs' } else { 'DesktopDirectory' }
+            $lnk = Join-Path ([Environment]::GetFolderPath($folder)) 'DSH Desktop Preview.lnk'
+            $exe = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+            if (!(Test-Path $exe)) { throw 'Shortcut missing' }
+            node verify.cjs $exe $pass
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Start-Sleep -Seconds 4
           }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-installed
+          path: windows-*.png
+          retention-days: 3
+          if-no-files-found: ignore
