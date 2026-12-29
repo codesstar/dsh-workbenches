@@ -1,4 +1,4 @@
-import { productionLayout, portable, prepareDesktop } from "../../tools/desktop/boot.mjs";
+import { productionLayout, portable, prepareDesktop, updateReceipt } from "../../tools/desktop/boot.mjs";
 import { ipcMain, dialog, app, net, protocol, powerMonitor, BrowserWindow, session, systemPreferences, shell, nativeTheme, WebContentsView, screen, Menu, Tray } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { promisify, parseEnv, inspect } from "node:util";
@@ -23698,7 +23698,14 @@ async function main() {
   });
   if (!productionLayout && /^(?:dsh-four-preview-lab|dsh-virtual-qa-[a-f0-9-]+)$/.test(process.env.DSH_DEV_PROFILE || "")) {
     const { attachUpdates } = await import("../../tools/updates/desktop.mjs");
-    attachUpdates({ app, window, ipcMain, dialog, shell, portable });
+    attachUpdates({ app, window, ipcMain, dialog, shell, portable, updateReceipt,
+      restart: async (handoff) => {
+        if (!hostReady || quitting || !await quitConfirmation.confirm() || quitting) return false;
+        await handoff();
+        finishQuit();
+        return true;
+      }
+    });
   }
   desktopWindow = window;
   let stopRecoveredHost = async () => {

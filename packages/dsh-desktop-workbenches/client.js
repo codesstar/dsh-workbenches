@@ -7629,36 +7629,47 @@ return {draft,initial,storageKey}})()
         return ()=>window.removeEventListener(updateEvent,show)
       })
       if(!api)return null
-      const {current,pending,available,installing,checking,error,enabled,portable}=state
+      const {current,pending,available,installing,checking,error,enabled,portable,mac,phase,percent}=state
       const busy=!!(installing||checking)
       const build=available?.build||0,notice=pending?-pending:build
-      const title=pending?'第 '+pending+' 版已准备好':installing?'正在准备新版':checking?'正在检查更新':
+      const direct=mac&&available?.signed
+      const title=installing&&mac?(phase==='restart'?'准备重启':phase==='verify'?'正在校验安装包':'正在下载更新'):
+        pending?'第 '+pending+' 版已准备好':installing?'正在准备新版':checking?'正在检查更新':
         error?'暂时无法更新':build?'第 '+build+' 版可以更新':
         enabled===false?'请从已发布的试用包启动':state.checked?'已是最新版':'四工作台体验版'
-      const detail=pending?'保存手上的内容，完全退出体验版，再双击原来的启动文件。会话、草稿和其他本机记录都会保留。':
+      const detail=installing&&mac?(phase==='restart'?'正在保存会话，稍后将重新打开体验版。':
+          phase==='verify'?'正在确认版本和签名。请稍等片刻。':'下载完成后会自动安装并重启体验版。'):
+        pending?(mac?'工作已保留。现在可以重启，也可以稍后继续。':'保存手上的内容，完全退出体验版，再双击原来的启动文件。会话、草稿和其他本机记录都会保留。'):
         installing?'首次准备可能需要几分钟。你可以关掉这个提示继续工作，暂时别退出体验版。':
         checking?'正在查看 GitHub 上的最新版本。':
-        error?portable?'暂时查不到适合这台电脑的新版。可以稍后重试，或到 GitHub 查看。':state.message||'检查网络，或用浏览器下载更新包。':
-        build?available.notes||'更新会在下次打开时生效。':enabled===false?'首次使用请下载 DSH-Workbench.zip，解压后双击启动文件。开发目录不会被替换。':
+        error?state.message||'暂时无法连接 GitHub，请稍后再试。':
+        build?available.notes||'有新版本可用。':enabled===false?'开发目录不会被替换。请从已发布的体验版启动。':
         '启动时自动检查，之后每六小时检查一次。无需登录 GitHub。'
       const btn=(text,action,primary=false,disabled=false)=>h('button',{type:'button','data-update':action,disabled,className:primary?'wbUpdPrimary':'',onClick:()=>action==='close'?panel.current.close():ask(action)},text)
+      const controls=()=>{
+        if(!enabled)return btn('浏览器下载','download',true)
+        if(busy)return h(React.Fragment,null,mac&&phase==='download'&&btn('取消下载','cancel'),btn(installing?'后台进行':'关闭','close'))
+        if(pending)return portable?h(React.Fragment,null,btn('稍后','close'),btn('重启并完成更新','install',true)):btn('知道了','close',true)
+        if(error)return h(React.Fragment,null,btn('浏览器下载','download'),btn('重试','check',true))
+        if(direct)return h(React.Fragment,null,btn('稍后','close'),btn('更新并重启','install',true))
+        return h(React.Fragment,null,!portable&&btn('选择 ZIP','local'),
+          build?portable?btn('下载桌面版','download',true):btn('更新到第 '+build+' 版','install',true):btn('完成','close',true))
+      }
       return h(React.Fragment,null,
         !!notice&&notice!==later&&!installing&&!error&&h('aside',{className:'wbNewVersion',role:'status','data-dsh-no-drag':''},
           h('button',{onClick:()=>panel.current.showModal()},refreshGlyph(),pending?'新版已准备好':'四工作台有新版',h('b',null,pending?'查看详情':'查看更新')),
-          h('button',{'aria-label':'稍后提醒',onClick:()=>defer(notice)},areaGlyph('M6 6L18 18M18 6L6 18',14))),
+          h('button',{'aria-label':'稍后提醒',onClick:()=>defer(notice)},areaGlyph('M6 6l12 12M18 6 6 18',14))),
         h('dialog',{ref:panel,className:'wbUpd','data-dsh-no-drag':'','aria-label':'体验版更新',onClose:()=>defer(notice)},
           h('header',null,refreshGlyph(),'四工作台体验版',current?' · 第 '+current+' 版':' · 开发版',
-            h('button',{'aria-label':'关闭更新',onClick:()=>panel.current.close()},areaGlyph('M6 6L18 18M18 6L6 18',16))),
+            h('button',{'aria-label':'关闭更新',onClick:()=>panel.current.close()},areaGlyph('M6 6l12 12M18 6 6 18',16))),
           h('div',{'aria-live':'polite'},h('strong',null,title),h('p',null,detail)),
-          !busy&&!pending&&enabled!==false&&h(React.Fragment,null,
-            build>0&&!error&&h('small',null,portable?'下载后完全退出体验版，安装并打开新版。会话和草稿会保留。':'本机记录会保留。更新完成后，下次启动生效。'),
-            h('details',null,h('summary',null,'怎么收到下一版提醒？'),
-              h('p',null,'打开体验版就会自动检查。想在没打开时也收到通知，可以在 GitHub 点 Watch → Custom，勾选 Releases 后保存。'),
-              btn('去 GitHub 订阅','subscribe'))),
-          h('footer',null,
-            enabled===false?btn('浏览器下载','download',true):pending||busy?btn(installing?'继续工作':'知道了','close',!busy):
-            h(React.Fragment,null,portable?!build&&!error&&btn('下载桌面版','download'):btn('选择 ZIP','local'),error&&btn('重试','check'),
-              build&&!error?portable?btn('下载桌面版','download',true):btn('更新到第 '+build+' 版','install',true):error?btn('浏览器下载','download',true):btn('完成','close',true)))))
+          phase==='download'&&h('div',{className:'wbDownload'},h('progress',{value:percent,max:100,'aria-label':'下载进度'}),percent+'%'),
+          !busy&&!pending&&enabled!==false&&!error&&h(React.Fragment,null,
+            build>0&&h('small',null,direct?'安装后自动重新打开，保留本机的会话、草稿和设置。':portable?'下载后完全退出体验版，安装并打开新版。会话和草稿会保留。':'本机记录会保留。更新完成后，下次启动生效。'),
+            h('details',null,h('summary',null,portable?'其他更新方式':'怎么收到下一版提醒？'),
+              h('p',null,'打开体验版会自动检查。也可以在 GitHub 点 Watch → Custom，勾选 Releases 后保存。'),
+              portable&&btn('手动下载安装包','download'),btn('去 GitHub 订阅','subscribe'))),
+          h('footer',null,controls())))
     }
     function WorkbenchTour({service}){
       const {ready,state,marketOpen}=useWorkbench(service),t=useCardLabels(service)
@@ -10741,6 +10752,9 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .wbUpd p{margin:0 0 9px;white-space:pre-line;overflow-wrap:anywhere}
 .wbUpd details{border-top:1px solid var(--dsw-alias-border-l2);padding-top:12px;margin-top:16px}
 .wbUpd details[open] p{margin-top:10px}
+.wbDownload{display:flex;align-items:center;gap:12px;font-size:12px;font-variant-numeric:tabular-nums}
+.wbDownload progress{flex:1;min-width:0;height:7px;accent-color:var(--dsw-alias-state-business-primary)}
+.wbUpd details button+button{margin-top:8px}
 .wbUpd details button,.wbNewVersion b,.wbUpd header svg:first-child{color:var(--dsw-alias-state-business-primary);font-weight:500}
 .wbUpd details button{padding:0}
 .wbUpd summary{cursor:pointer;display:list-item}

@@ -118,3 +118,53 @@ test('first boot preserves a custom model and existing window state',async t=>{
   assert.equal(await readFile(file,'utf8'),'custom')
   assert.equal(await readFile(join(folder,'window-state.json'),'utf8'),'my size')
 })
+
+import {dmg,ticket,verifyTicket,fetchDisk,prepareMac} from '../tools/updates/mac.mjs'
+
+test('Mac shows direct update only for a complete release',async()=>{
+  const release=assets=>async()=>Response.json({tag_name:'preview-9',body:'更新内容\n### 安装',assets})
+  const asset={name:dmg,state:'uploaded',size:50000000}
+  const ready={name:ticket,state:'uploaded',size:400}
+  assert.deepEqual(await latest(release([asset,ready]),dmg,ticket),{build:9,notes:'更新内容',signed:true})
+  for(const assets of [[asset],[asset,{...ready,state:'new'}],[asset,{...ready,size:8888}]]){
+    assert.equal((await latest(release(assets),dmg,ticket)).signed,false)
+  }
+  await assert.rejects(latest(release([ready]),dmg,ticket),/NETWORK/)
+  await assert.rejects(prepareMac({build:9,current:9}),/OLD/)
+})
+
+test('installer authorization is bound to channel, build, image and app identity',()=>{
+  const good={name:dmg,channel,build:9,cdhash:'a'.repeat(40),sha256:hash('valid'),size:80000000}
+  function signed(value){
+    const payload=JSON.stringify(value)
+    return JSON.stringify({payload,signature:sign(null,Buffer.from(payload),privateKey).toString('base64')})
+  }
+  const raw=signed(good)
+  assert.deepEqual(verifyTicket(raw,9,publicKey),good)
+  assert.throws(()=>verifyTicket(raw,9),/UNTRUSTED/)
+  assert.throws(()=>verifyTicket(raw,10,publicKey),/UNTRUSTED/)
+  assert.throws(()=>verifyTicket(raw.replace('80000000','81111111'),9,publicKey),/UNTRUSTED/)
+  for(const invalid of [{channel:'beta'},{name:'Other.dmg'},{size:1},{sha256:'?'},{cdhash:'invalid'}]){
+    assert.throws(()=>verifyTicket(signed({...good,...invalid}),9,publicKey),/UNTRUSTED/)
+  }
+})
+
+test('installer stream accepts only exact bytes and can be canceled',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'dsh-image-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const file=join(dir,'ok.dmg'),body=Buffer.from('a test disk')
+  const info={size:body.length,sha256:hash(body),build:2}
+  const controller=new AbortController()
+  const progress=[]
+  await fetchDisk(file,info,(s,n)=>progress.push(n),controller.signal,async(url,options)=>{
+    assert.equal(options.credentials,'omit')
+    assert.ok(url.endsWith('/preview-2/'+dmg))
+    return new Response(body)
+  })
+  assert.equal(progress.at(-1),100)
+  assert.deepEqual(await readFile(file),body)
+  for(const [i,part] of [body.slice(1),Buffer.alloc(body.length),Buffer.alloc(body.length+1)].entries()){
+    await assert.rejects(fetchDisk(join(dir,'bad'+i),info,()=>{},controller.signal,async()=>new Response(part)),/UNTRUSTED/)
+  }
+  await assert.rejects(fetchDisk(join(dir,'cancel'),info,()=>controller.abort(),controller.signal,async()=>new Response(body)),{name:'AbortError'})
+})

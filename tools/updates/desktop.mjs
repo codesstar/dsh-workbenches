@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {installed,repo,selected} from './channel.mjs'
 import {desktopAsset} from '../desktop/profile.mjs'
+import {prepareMac,acknowledge,ticket} from './mac.mjs'
 import {codes,latest,trimRuntimes} from './install.mjs'
 
 const execute=promisify(execFile)
@@ -11,7 +12,7 @@ const links={
   subscribe:'https://github.com/'+repo
 }
 
-export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false}){
+export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false,restart,updateReceipt}){
   const root=app.getAppPath()
   const store=join(app.getPath('userData'),'trial-updates')
   const current=installed(root)?.build||0
@@ -19,10 +20,19 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false}){
   const enabled=portable?!!current:!!node
   const asset=portable?desktopAsset():'DSH-Workbench.zip'
   const download='https://github.com/'+repo+'/releases/latest/download/'+asset
+  const mac=portable&&process.platform==='darwin'&&process.arch==='arm64'&&!!current&&!!restart
+  let transfer=null,phase='',percent=0,staged=null,restarting=false
+  const messages={
+    NETWORK:'网络连接中断。请重试，当前版本可以继续使用。',
+    LOCATION:'请将体验版装到可写的「应用程序」文件夹，再从那里打开。',
+    SPACE:'请留出至少 3 GB 可用空间后重试。',
+    UNTRUSTED:'更新包没有通过校验。已保留当前版本，请重新检查更新。',
+    PREPARE:'安装准备失败，当前版本已保留。请检查可用空间和安装位置。'
+  }
   let cleaned=false
   let pending=0,available=null,inFlight=null,installing=false,error=null,checked=false
   if(!portable)try{pending=selected(store,current)?.build||0}catch{}
-  const state=()=>({current,pending,available,checking:!!inFlight,installing,error,message:codes[error],checked,enabled,portable})
+  const state=()=>({current,pending,available,checking:!!inFlight,installing,error,message:mac?messages[error]:codes[error],checked,enabled,portable,mac,phase,percent,restarting})
   const notify=()=>{
     if(!window.isDestroyed()&&window.webContents.getURL().startsWith('dsh-app://app/'))
       window.webContents.send(name,state())
@@ -31,15 +41,43 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false}){
     if(installing||pending||!enabled)return
     if(!inFlight){
       error=null
-      inFlight=latest(undefined,portable?asset:undefined).then(info=>{
+      inFlight=latest(undefined,portable?asset:undefined,mac?ticket:undefined).then(info=>{
         available=info.build>current?info:null
         checked=true
-      }).catch(()=>{error='NETWORK'})
+      }).catch(()=>{available=null;error='NETWORK'})
         .finally(()=>{inFlight=null;notify()})
       notify()
     }
     return inFlight
   }
+  async function updateApp(){
+    if(!mac||!available?.signed||installing||inFlight||restarting||error)return
+    installing=true;error=null
+    const progress=(step,n)=>{phase=step;percent=n;notify()}
+    try{
+      if(!staged){
+        transfer=new AbortController()
+        staged=await prepareMac({root,current,build:available.build,progress,signal:transfer.signal})
+        pending=available.build
+      }
+      progress('restart',100)
+      await restart(async()=>{
+        await staged.handoff()
+        restarting=true
+      })
+    }catch(e){
+      if(e.message!=='CANCELED')error=Object.hasOwn(messages,e.message)?e.message:'PREPARE'
+      if(staged){await staged.discard();staged=null;pending=0}
+    }finally{
+      transfer=null
+      if(!restarting){phase='';percent=0;installing=false;notify()}
+    }
+  }
+  // A canceled quit keeps the verified copy ready until the app is closed.
+  if(mac)app.once('will-quit',()=>{
+    transfer?.abort()
+    if(!restarting&&staged)void staged.discard()
+  })
   async function apply(local){
     if(portable||installing||pending||inFlight||!node||(!local&&!available))return
     installing=true
@@ -69,9 +107,15 @@ export function attachUpdates({app,window,ipcMain,dialog,shell,portable=false}){
       cleaned=true
       setTimeout(()=>void trimRuntimes(store,root).catch(()=>{}),16000).unref()
     }
+    if(mac&&action==='state'&&updateReceipt){
+      void acknowledge(root,updateReceipt,current).catch(()=>{})
+      updateReceipt=null
+    }
     if(action==='check')await check()
+    else if(mac&&action==='install')await updateApp()
+    else if(mac&&action==='cancel'&&phase==='download')transfer?.abort()
     else if(action==='install'||action==='local')await apply(action==='local')
-    else if(action==='download')await shell.openExternal(download)
+    else if(action==='download'&&!installing)await shell.openExternal(download)
     else if(Object.hasOwn(links,action))await shell.openExternal(links[action])
     return state()
   })

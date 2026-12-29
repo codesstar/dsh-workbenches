@@ -6,6 +6,7 @@ import {profileName,testProfile,seedProfile} from './profile.mjs'
 // production updater, data directory or a caller-provided DSH home.
 const root=app.getAppPath()
 export const portable=resolve(root)===resolve(process.resourcesPath,'app')
+export const updateReceipt=portable?process.env.DSH_PREVIEW_RECEIPT:null
 export const productionLayout=app.isPackaged&&!portable
 if(portable){
   const qa=testProfile(process.env.DSH_DEV_PROFILE)

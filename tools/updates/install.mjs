@@ -35,14 +35,16 @@ export async function publicBytes(url,timeout,maxBuffer,request=fetch){
     return Buffer.concat(chunks,size)
   }catch{fail('NETWORK')}
 }
-export async function latest(request=fetch,asset){
+export async function latest(request=fetch,asset,ticket){
   const bytes=await publicBytes('https://api.github.com/repos/'+repo+'/releases/latest',16000,1024*1024,request)
   let r
   try{r=JSON.parse(bytes.toString())}catch{fail('NETWORK')}
   const build=Number(/^preview-(\d+)$/.exec(r?.tag_name)?.[1])
   if(!validBuild(build)||r.draft||r.prerelease)fail('NETWORK')
   if(asset&&!r.assets?.some(file=>file.name===asset&&file.state==='uploaded'&&file.size>0))fail('NETWORK')
-  return {build,notes:String(r.body||'').slice(0,480)}
+  const info={build,notes:String(r.body||'').split('\n### ')[0].trim().slice(0,480)}
+  if(ticket)info.signed=r.assets.some(f=>f.name===ticket&&f.state==='uploaded'&&f.size>0&&f.size<=8192)
+  return info
 }
 export function download(build,request=fetch){
   if(!validBuild(build))fail('INVALID_PACKAGE')

@@ -78,6 +78,12 @@ if(mac){
     set(plist,'CFBundleVersion',ver)
   }
   brand(bundle,'Electron',name,id)
+  if(process.arch==='arm64'){
+    const helpers=join(bundle,'Contents/Helpers')
+    fs.mkdirSync(helpers,{recursive:true})
+    exec('/usr/bin/clang',['-arch','arm64','-fobjc-arc','-mmacosx-version-min=13.0','-Os','-framework','AppKit',
+      '-framework','Security',join(app,'tools/desktop/preview-swap.m'),'-o',join(helpers,'preview-swap')])
+  }
   fs.copyFileSync('build/icon.icns',join(resources,'electron.icns'))
   const frameworks=join(bundle,'Contents/Frameworks')
   for(const f of fs.readdirSync(frameworks).filter(x=>x.startsWith('Electron Helper')&&x.endsWith('.app'))){

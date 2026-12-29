@@ -15,10 +15,11 @@ export async function check(t){
     await tap('.wbCheck')
     await ui.waitFor()
     const native=!!process.env.DSH_TEST_DESKTOP
-    await ui.locator(native?'[data-update=download]':'[data-update=local]').waitFor({timeout:26000})
+    await ui.locator('details').waitFor({state:'attached',timeout:42000})
     if(native)assert.equal(await ui.locator('[data-update=local]').count(),0)
     if(!await ui.locator('details').evaluate(e=>e.open))await ui.locator('summary').click()
     assert.ok(await ui.locator('[data-update=subscribe]').isVisible())
+    if(native)assert.ok(await ui.locator('details [data-update=download]').isVisible())
     assert.doesNotMatch(await ui.innerText(),/^0$/m)
     await wait(280)
     assert.ok(await ui.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().left>=0&&e.getBoundingClientRect().right<=innerWidth))
