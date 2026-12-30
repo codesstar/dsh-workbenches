@@ -1,3 +1,5 @@
+import {registerStudio} from './studio/catalog.mjs'
+import {attachStudio,catalog as recipes,frameSource,usage} from './studio/model.mjs'
 import {apply as mountMind} from './mind/dsh/index.js'
 import {discover,shortlist,descriptions} from './registry.mjs'
 import { defineTool as defineDeskTool } from '@deepseek-ai/dsh-tools'
@@ -7,7 +9,7 @@ import { localWorkbenchInstallTool } from './local-install-tool.mjs'
 import { createReviewNotesStore, registerReviewNotes } from './together-notes.mjs'
 import { createRestartStatus, readLocalWorkbenchSnapshot } from './restart-status.mjs'
 import { readInstallEvidence } from './install-evidence.mjs'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import Schema from '@deepseek-ai/schemastery'
 import { CatalogError, createCatalogReader } from './catalog.mjs'
 import { selectMarketFetch } from './market-fetch.mjs'
@@ -74,10 +76,12 @@ async function readPayload(request, maximum = MAX_STATE_BYTES, tooLarge = 'Workb
 export function apply(ctx, config) {
   mountMind(ctx,{root:join(config.root,'mindmaps')})
   const store = createStateStore(config.root)
-  // Only the opt-in Together Lab uses these four fixed, local histories.
+  attachStudio(ctx,readPayload)
   // One capability per native submission. The random transport key never enters
   // model messages. Only the submitting renderer can claim and acknowledge a write.
   const registry=discover(join(dirname(fileURLToPath(import.meta.url)), '../../workbenches'))
+  registerStudio(registry)
+  const studio={id:'studio-home',title:'工作台工坊',description:'制作和修改自己的工作台',version:'1.0.0',html:frameSource(),recipes}
   const grants=new Map(), active=new WeakMap()
   const keyFor=(sid,rpc)=>JSON.stringify([sid,rpc])
   const finish=(job,msg)=>{
@@ -100,13 +104,14 @@ export function apply(ctx, config) {
     }
   })
   ctx.connection.fetch.register({path:'/api/desktop-workbenches/capabilities',methods:['GET'],requestBody:'buffered',
-    async fetch(){return Response.json(Array.from(registry.apps.values()),{headers:{'cache-control':'no-store'}})}
+    async fetch(){return Response.json([...Array.from(registry.apps.values()).filter(x=>!x.studio),studio],{headers:{'cache-control':'no-store'}})}
   })
-  api('linked-turn',({sessionId:sid,requestId:rpc,key,ids,focus,prior,editor})=>{
+  api('linked-turn',({sessionId:sid,requestId:rpc,key,ids,focus,prior,editor,design})=>{
     const id=keyFor(sid,rpc)
     if(![sid,rpc].every(s=>typeof s==='string'&&s&&s.length<=240)||!/^[0-9a-f]{32}$/.test(key)||grants.has(id)||grants.size>=128||!Array.isArray(ids))throw Error()
-    const allowed=Array.from(registry.apps.keys()).filter(k=>ids.includes(k)&&(!focus||focus===k))
-    const job={id,sid,key,allowed,focus,prior,editor,offered:new Map(),searches:0}
+    const allowed=Array.from(registry.apps.keys()).filter(k=>ids.includes(k)&&(!focus||focus===k)&&(!registry.apps.get(k)?.studio||focus===k&&design))
+    const studio=allowed.length===1&&registry.apps.get(focus)?.studio?usage(design):null
+    const job={id,sid,key,allowed,focus,prior,editor,studio,offered:new Map(),searches:0}
     grants.set(id,job)
     job.deadline=setTimeout(()=>finish(job,'本次请求已过期'),300000)
     job.deadline.unref?.()
@@ -166,14 +171,14 @@ export function apply(ctx, config) {
         }else{
           const op=job.offered.get(args.action)
           if(!op||!job.allowed.includes(op.app))return '未提供该操作，请从本轮候选里选或 search。'
-          if(Object.keys(data).some(k=>!Object.hasOwn(op.fields,k)||!['string','boolean','number'].includes(typeof data[k])))return '请只用字段表中的标量参数。'
+          if(!job.studio&&Object.keys(data).some(k=>!Object.hasOwn(op.fields,k)||!['string','boolean','number'].includes(typeof data[k])))return '请只用字段表中的标量参数。'
           payload={app:op.app,action:op.key,name:op.name,mode:op.mode,data}
         }
         const result=new Promise(resolve=>{job.resolve=resolve})
         const abort=()=>finish(job,'操作已中止，不再重试。')
         exec.signal.addEventListener('abort',abort,{once:true})
         clearTimeout(job.deadline)
-        job.deadline=setTimeout(abort,18000)
+        job.deadline=setTimeout(abort,job.studio?125000:18000)
         job.payload=payload
         job.wake?.()
         try{return await result}finally{exec.signal.removeEventListener('abort',abort)}
@@ -216,7 +221,8 @@ export function apply(ctx, config) {
         const now=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'full',timeStyle:'short'}).format(Date.now())
         const app=registry.apps.get(job.focus)
         hints.push('北京时间 '+now+'。仅将日期数值传入日期字段。')
-        if(app)hints.push('当前工作台是'+app.title+'。本轮仅可用它。'+app.description)
+        if(job.studio)hints.push(job.studio)
+        else if(app)hints.push('当前工作台是'+app.title+'。本轮仅可用它。'+app.description)
         else hints.push((job.allowed.length<=4?'工作台能力简介 '+JSON.stringify(job.allowed.map(id=>{
           const {title,description}=registry.apps.get(id)
           return [title,description]
@@ -243,61 +249,6 @@ export function apply(ctx, config) {
     ['从会话记反馈','@反馈箱 记一条反馈：希望在关掉编辑器前，能看到稿子存在哪里。','点下方「记到反馈箱」就能保留这条原话。']
   ]
 
-
-  let importing = false
-  ctx.inject(['agents','workspaceRegistry','sessionPersistence','agentDefaultModel'], scoped => {
-    scoped.connection.fetch.register({
-      path:'/api/desktop-workbenches/together-examples', methods:['POST'],requestBody:'buffered',
-      async fetch(request) {
-        if(importing) return Response.json({error:'正在载入示例'},{status:409})
-        importing=true
-        try {
-          const {workspaceId,projects=[]}=await readPayload(request,512)
-          const fallback=scoped.workspaceRegistry.list().find(w=>w.id===workspaceId)
-          if(!fallback || !(await store.read()).state.added.includes('local:dsh-feedback-inbox')) throw Error('工作区不可用')
-          const review=[],virtual=[]
-          examples[2]=['轻发的第一段','帮我把轻发共用原稿的第一句改得更口语化一点，保留原意。',"可以先把这句话收短，保留一点犹豫的语气。\n\n```dsh-edit 1\n以前我总觉得，想透了才能发。\n```"]
-          for(const [i,[title,prompt,answer]] of examples.entries()){
-            const workspace=scoped.workspaceRegistry.list().find(w=>w.id===projects[i])||fallback
-            const hash=createHash('sha256').update('virtual-lab-v1:'+workspace.id+':'+i).digest('hex')
-            const sessionId='session-'+hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-a'+hash.slice(17,20)+'-'+hash.slice(20,32)
-            if(!await scoped.sessionPersistence.stat(sessionId)){
-              const message=(role,text,source)=>({id:randomUUID(),role,source,content:[{type:'text',text}]})
-              const seed=[
-                {type:'turn/start',data:{turn:1}},
-                {type:'step/start',data:{turn:1,step:1}},
-                // Match the DSH first-step contract. Without a system head a
-                // resumed example can be written but fails replay after restart.
-                {type:'system/message',surfaceOp:'append',data:{turn:1,step:1,message:{
-                  id:randomUUID(),role:'system',content:[],source:{kind:'system-prompt',sections:[]}
-                }}},
-                {type:'user/message',surfaceOp:'append',data:message('user',prompt,{kind:'user'})},
-                {type:'assistant/message',surfaceOp:'append',data:{turn:1,step:1,stream:[],message:message('assistant',answer,{kind:'model',provider:'local-example',model:'预置示例'})}},
-                {type:'step/end',data:{turn:1,step:1}},
-                {type:'turn/end',data:{turn:1,reason:{kind:'completed'}}},
-                {type:'session/title',data:{title:'示例 · '+title,messageSeqs:[],source:{kind:'user'}}}
-              ].map((row,seq)=>({...row,seq,time:Date.now()}))
-              // Match the session controller's live defaults for a newly
-              // created agent. Do not pin a provider in the example's history.
-              const defaults=scoped.agentDefaultModel
-              const agentOptions={
-                get provider(){return defaults.currentSelection().provider},
-                get model(){return defaults.currentSelection().model},
-                get reasoningEffort(){return defaults.currentSelection().reasoningEffort}
-              }
-              await scoped.agents.create({sessionId,meta:{cwd:workspace.path},seed,agentOptions})
-            }
-            if(!workspace.sessionIds.includes(sessionId))await workspace.attachSession(sessionId)
-            virtual.push(sessionId); if(i===3)review.push(sessionId)
-          }
-          return Response.json({review,virtual,showPicker:process.env.DSH_VIRTUAL_LAB_START==='project-picker',floatPreview:process.env.DSH_VIRTUAL_LAB_START==='float-preview',historyPreview:process.env.DSH_VIRTUAL_LAB_START==='history-preview'})
-        } catch (err) {
-          scoped.logger?.warn?.('Together examples: %s',err.message)
-          return Response.json({error:'未能载入示例，请稍后重试。'},{status:500})
-        } finally { importing=false }
-      }
-    })
-  })
 
   // The caller supplies a single folder name. Host chooses the private lab root.
   ctx.connection.fetch.register({

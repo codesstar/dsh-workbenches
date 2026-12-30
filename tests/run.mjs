@@ -33,7 +33,7 @@ env.DSH_PERMISSION_MODE='read-only'
 env.DSH_DEV_MOBILE_PORT=String(44000+process.pid%3800)
 env.DSH_VIRTUAL_LAB_START='history-preview'
 if(process.env.DSH_SAMPLE_NO_KEY==='1'){
- if(!['quick','smoke','tour','settings','glance','floating'].includes(process.argv[2]))throw Error('No-key runs are for local-only tests')
+ if(!['quick','studio','smoke','tour','settings','glance','floating'].includes(process.argv[2]))throw Error('No-key runs are for local-only tests')
 }else if(process.env.DSH_SAMPLE_MODEL==='1'){
  // Optional live tests explicitly opt into a developer-owned, external profile.
  if(!process.env.DSH_TEST_MODEL_CONFIG)throw Error('需要单独提供测试配置文件')
@@ -77,7 +77,7 @@ try{
  ctx.on('response',r=>{if(r.status()>=400||r.url().includes('qingfa'))console.log('response',r.status(),r.url().split('?')[0].slice(0,110))})
  ctx.on('weberror',e=>{errors.push(String(e.error()));console.log('web',String(e.error()).slice(0,160))})
  ctx.on('console',m=>{
-   if(/subscriber failed|Minified React error/i.test(m.text()))errors.push(m.text().slice(0,180))
+   if(/subscriber (?:crashed|failed)|Minified React error/i.test(m.text()))errors.push(m.text().slice(0,180))
    if((['error','warning'].includes(m.type())||/Virtual Lab|Error|workbenches|registration/.test(m.text()))&&!/favicon/.test(m.text()))console.log('log',m.text().slice(0,180))
  })
  for(let i=0;i<125;i++){

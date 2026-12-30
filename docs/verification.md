@@ -17,10 +17,12 @@
 
 ```sh
 node tools/launch.mjs --check
-node --test tests/registry.test.mjs
+node --test tests/registry.test.mjs tests/updates.test.mjs tests/studio.test.mjs
 node tests/run.mjs smoke
 node tests/run.mjs tour
-NARROW=1 node tests/run.mjs tour
+DSH_SAMPLE_NO_KEY=1 node tests/run.mjs studio
+node tests/run.mjs studio-ai
+node tests/run.mjs studio-catalog
 DSH_SAMPLE_NO_KEY=1 node tests/run.mjs tour
 node tests/run.mjs current
 node tests/run.mjs library
@@ -37,7 +39,11 @@ node tests/run.mjs rename
 node tests/run.mjs inbox-list
 ```
 
-首次引导在桌面壳就绪后显示。普通会话里的查询示例由用户发送，引导只认该会话本次请求返回的卡片。跳过或结束会在本机记住选择，可在市场页重新打开。无密钥时由用户点选本机预览，直接复用反馈列表，不生成会话消息。
+新资料直接进入目录。`tour` 检查空白开始、跳过与重放、安装个人任务、试录、推进、临时置顶、直接切回原生会话、重新打开和编辑。测试数据只写入独立资料。
+
+`studio` 覆盖手动制作、试填、悬浮与固定、安装并带入、继续制作、升级保存、未提交输入、卸载重装、复制模板和不带记录。`studio-ai` 使用本地测试服务验证生成、取消和确认写入。切换到测试人员配置的在线模型时，它还会生成新日期字段并验证撤销。`studio-catalog` 循环安装和打开全部 11 个本机工具，为每个工具输入记录，离开后再次核对。
+
+制作页使用本机配置的默认模型。`studio/model.mjs` 只解析文本、字段、布局、操作和指标，渲染器是随版本发布的固定页面。制作时只发送描述和已有设计。实际使用时，只有当前工作台的原生会话可调用它的记录操作。本机校验字段、单一目标、版本与会话，用户确认前不提交写入。卸载保留本机记录。
 
 查询当前内容时，工作台按发消息时的文档或问题标识定位。只读查询按需返回名称和状态，原文和图片用显式引用或截图。草稿和导图列表显示最近八份，点击时按标识找原件。反馈箱的列表在本机读标题，原话和处理笔记不随状态查询发送。第三方留座用自己的消息通道传递时段选择，预订、改期和取消都要重新核对版本号并由用户确认。
 
@@ -64,18 +70,21 @@ done
 - 轻发要回读草稿箱中的标题和正文。反馈箱和留座要核对确认前后记录数。导图要看编辑器打开的文档标识和节点内容。
 - 推荐两台时先检查关联列表没有变。打开一台再回来、删除点名、停在确认卡都不应改变列表。保存一条反馈后只出现反馈箱。再手动添加导图、解除导图，反馈箱应保留。
 - 每个工作台先问能做什么，再让模型复述引用，最后框选一块不同的内容提问。既检查请求里确实有图片，也要对着截图核对模型读出的字。仅检查请求格式无法证明识别正确。
-- 这轮 Mac 真实模型测试中，轻发读到了稿件中关于评论区的句子，反馈箱读到了“存草稿的入口不明显”，导图读到了“沿着河岸”和“带上相机”，留座读到了“青苔”、10 点和 4 人。短句被框断的部分不会自动补全。
 - Windows 的 Actions 运行真实 Electron 窗口和本地测试响应，不使用个人密钥。没有对接社交平台、公司会议室或真实邀请系统。
 
 ## 置顶和收藏
 
-`pin-layout` 在临时资料中切换三种侧栏样式、折叠方式、图钉显示和五种卡片操作。检查图钉与星标独立、菜单可用、误删可撤销、整卡进入轻发、窄屏显示、按页重置、重载持久化和旧偏好兼容。标有「示例」的卡片只能收藏，不向运行时添加工作台。当前工作台另有活动入口，侧栏置顶列表不会重复显示这一台。
+运行 `node tests/run.mjs pin-layout`，用隔离资料检查以下行为。
+
+- 侧栏子项相对父级的图标中心和标题均缩进 12px，无连接线。悬停、键盘聚焦或触屏长按单行才出现图钉。已置顶项留在原位置，未置顶项临时显示在首位。直接点新会话或历史会话可回到原生对话。
+- 列表中的收藏、置顶保持可见。安装后无需再点启用，原位可打开。卸载需要确认，取消或按 Esc 保持原状，确认后可撤销。核对从使用中的工作台返回目录、卸载、重载、重装后草稿和收藏仍在。
+- 验证三种侧栏样式、折叠、按页恢复默认、旧偏好迁移、窄屏和浅色。可安装的卡片应能进入真实工具。用 `node tests/run.mjs guards` 检查卸载的工作台不会参与普通会话的工具选择。
 
 ## 安装包验收
 
 从带签名的发布快照执行 `node tools/launch.mjs --check` 和 `node tools/desktop/build.mjs .qa/native`。Mac 上构建 DMG，Windows 构建机需安装 Inno Setup 6。实际的构建和安装回归见 `.github/workflows/desktop.yml`。安装包没有内置模型密钥。首次打开可以跳过工作台引导，进入「设置 → 模型」自行配置。
 
-把 `DSH_TEST_DESKTOP` 设为安装后的程序路径。测试直接运行该程序，不传项目路径。用 `DSH_SAMPLE_NO_KEY=1` 运行 `node tests/run.mjs settings` 和 `node tests/run.mjs tour`，检查空白环境、添加模型入口和本机卡片。取消这个环境变量后再跑 tour，覆盖配置模型后的对话和回跳。
+把 `DSH_TEST_DESKTOP` 设为安装后的程序路径。测试直接运行该程序，不传项目路径。用 `DSH_SAMPLE_NO_KEY=1` 运行 `node tests/run.mjs settings` 和 `node tests/run.mjs tour`，检查空白环境、添加模型入口和任务录入。取消这个环境变量后运行 `node tests/run.mjs studio-ai` 验证制作及台内对话。
 
 用 `DSH_SAMPLE_NO_KEY=1 node tests/run.mjs floating` 检查四个工作台。依次从标题拖动、单击新建、输入草稿、点回正文，再展开核对位置和草稿。反馈箱还会检查保存批注、窄屏布局和继续选取。用 `DSH_SAMPLE_NO_KEY=1 node tests/run.mjs glance` 检查留座里的排期、表单焦点和收起方式。
 

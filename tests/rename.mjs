@@ -13,6 +13,11 @@ export async function check(t){
  await wait(800)
  const guide=l('.bwGuide button,.topGuide button,[data-guide=done]').filter({visible:true})
  if(await guide.count())await guide.last().click()
+ await frame.evaluate(e=>{
+   const node=(text,children=[])=>({data:{text,uid:crypto.randomUUID()},children})
+   e.contentWindow.dshMindWorkbench.mindMap.setData(node('计划',[node('活动',[node('本周'),node('本月')]),node('其他'),node('阅读'),node('锻炼')]))
+ })
+ await wait(850)
  // Two branches with the same title, only the first is inside the screenshot.
  await frame.evaluate(e=>{
    const m=e.contentWindow.dshMindWorkbench.mindMap

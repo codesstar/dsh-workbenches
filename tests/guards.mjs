@@ -11,8 +11,8 @@ export async function check(t){
    await p.waitForFunction(([s,a])=>document.body.innerText.split(s).at(-1).includes(a),[msg,answer],{timeout:15000})
    await wait(800)
  }
- await l(disabled).hover();await tap(disabled+' .bwMore')
- await p.getByText('停用',{exact:true}).filter({visible:true}).last().click()
+ await l(disabled).hover();await tap(disabled+' .bwUninstall')
+ await tap('.bwConfirmUninstall')
  await wait(500)
  assert.equal(await l('.bwUse.open').count(),3)
  await chat()

@@ -42,7 +42,7 @@ jobs:
             choco install innosetup --yes --no-progress
           }
       - run: node tools/launch.mjs --check
-      - run: node --test tests/registry.test.mjs tests/updates.test.mjs
+      - run: node --test tests/registry.test.mjs tests/updates.test.mjs tests/studio.test.mjs
       - run: node tools/desktop/build.mjs .qa/native
       - name: Mount the disk image and copy the app like Finder
         if: runner.os == 'macOS'
@@ -88,6 +88,12 @@ jobs:
         env:
           DSH_SAMPLE_NO_KEY: "1"
       - run: node tests/run.mjs tour
+      - name: Create from a blank profile and verify saved records after updating
+        run: node tests/run.mjs studio
+        env:
+          DSH_SAMPLE_NO_KEY: "1"
+      - name: Generate a design via the local provider and confirm a native write
+        run: node tests/run.mjs studio-ai
       - run: node tests/run.mjs updates
       - name: Verify sidebar layouts, favorites and preference migration
         run: node tests/run.mjs pin-layout

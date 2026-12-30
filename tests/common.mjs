@@ -6,10 +6,8 @@ export async function open(t,{nativeSize=false}={}){
  if(!nativeSize)await resize(1340,862)
  console.log('desks',await l('[data-duo]').evaluateAll(rows=>rows.slice(0,4).map(r=>r.getAttribute('data-duo'))))
  const chat=async()=>{
-  if(process.env.FRESH==='1'){
    await p.getByText('新会话',{exact:true}).filter({visible:true}).first().click()
    await l('[class*="_heroWorkspaceRow"]').first().waitFor()
-  }else await p.getByText('示例 · 本周的工作小结',{exact:true}).first().click()
   await p.mouse.move(1030,83)
   await wait(550)
  }

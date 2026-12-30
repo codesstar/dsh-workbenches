@@ -13,9 +13,12 @@ export async function check(t){
  const k=process.env.CASE||'qf'
  const [id,name,work,help,quoted]=desks[k]
  const live=process.env.DSH_SAMPLE_MODEL==='1'
+ if(k==='fb')await p.evaluate(()=>localStorage.setItem('dsh.duo.inbox.v1',JSON.stringify({items:[{id:'qa',title:'反馈保存',note:'',state:0,quotes:[{who:'试用者',source:'本地',text:'希望工作台能随时保存反馈',color:0}]}],selected:'qa'})))
  await tap('[data-duo="local:'+id+'"] .bwUse')
  await l(work).first().waitFor({state:'visible'})
+ if(k==='qf')await p.frameLocator(work).locator('#content').fill('我一直有个想法，想改善评论的体验。')
  if(k==='map')await p.frameLocator(work).locator('.smm-node').first().waitFor()
+ if(k==='map')await l(work).first().evaluate(e=>e.contentWindow.dshMindWorkbench.mindMap.renderer.root.setText('<p>周末城市漫游</p>',true))
  if(k==='seat')await p.frameLocator(work).locator('.track').first().waitFor()
  await wait(1040)
  const clickGuide=p.locator('.bwGuide button,.topGuide button,[data-guide=done]').filter({visible:true})

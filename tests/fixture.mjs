@@ -1,6 +1,10 @@
 import {noise} from './protocol-fixture.mjs'
 // Local QA only. The interactive launcher never imports this file.
 export function reply(body){
+  if(JSON.stringify(body).includes('DSH 工作台制作助手'))return [JSON.stringify({
+    name:'用书登记',noun:'图书',layout:'table',fields:[{id:'title',label:'书名',type:'text'},{id:'author',label:'作者',type:'text'}],
+    metrics:[{label:'总数',op:'count'}],summary:'可以登记书名和作者。'
+  })]
   const list=body.input||[]
   if(!Array.isArray(list))return ['测试']
   const last=list.findLast(x=>x.role==='user'&&!JSON.stringify(x).includes('<system-reminder>'))
@@ -10,6 +14,7 @@ export function reply(body){
   const result=list.findLastIndex(x=>x.type==='function_call_output')>list.indexOf(last)
   const tool=(action,input)=>({tool:'workbench',args:{action,input:JSON.stringify(input)}})
   if(!result){
+    if(text.includes('山谷的回声'))return tool('studio-live-1.manage',{kind:'create',rows:[{title:'山谷的回声'}]})
     if(text.includes('庭院笔记'))return tool('dsh-qingfa.create',{title:'庭院笔记',body:'七点的麻雀一直在等。',type:'idea'})
     if(text.includes('最近的轻发草稿'))return tool('dsh-qingfa.inspect',{view:'recent'})
     if(text.includes('一级分支'))return tool('dsh-mind-workbench.inspect',{view:'branches'})

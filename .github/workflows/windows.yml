@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 24
       - run: node tools/launch.mjs --check
-      - run: node --test tests/registry.test.mjs tests/updates.test.mjs
+      - run: node --test tests/registry.test.mjs tests/updates.test.mjs tests/studio.test.mjs
       - run: node tests/run.mjs updates
       - run: node tests/run.mjs smoke
       - run: node tests/run.mjs tour

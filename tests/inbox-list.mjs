@@ -5,6 +5,16 @@ import assert from 'node:assert/strict'
 export async function check(t){
  const {p,wait,snap}=t
  const {l,tap,send,until,resize}=await open(t)
+ await p.evaluate(()=>{
+      const items=[
+        ['存草稿的入口不明显','小林','同事试用','写完文章后我找了半天「保存」。最后还是先复制到备忘录，怕一关窗口就没了。',0,'先确认用户在哪一步开始找保存按钮。'],
+        ['不知道草稿存到了哪里','阿晴','用户访谈','点完保存，我分不清是存在本机还是公众号后台。能不能直接告诉我去哪里找？',0,''],
+        ['只想改选中的这一段','周宁','同事试用','我只选了第二段，想让它口语一点。能让我先看一眼，满意再只替换这一段吗？',1,'验证选区修改和撤销。'],
+        ['切回工作台时保留输入','陈可','群聊','我去另一个工作台查资料，回来还想接着写刚才没发完的消息。',2,'已在模拟版验证切换时的会话草稿。'],
+        ['不同平台需要不同的标题','叶青','用户访谈','同一篇稿子，发公众号和发小红书的标题想分别改，不用再复制一份。',1,'确认独立版本回到共用原稿的路径。']
+      ].map(([title,who,source,text,state,note],i)=>({id:'case'+i,title,state,note,quotes:[{who,source,text,color:i}]}))
+      localStorage.setItem('dsh.duo.inbox.v1',JSON.stringify({items,selected:items[0].id}))
+ })
  await p.getByText('新会话',{exact:true}).filter({visible:true}).first().click()
  await l('[class*="_heroWorkspaceRow"]').first().waitFor()
  await wait(630)

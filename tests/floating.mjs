@@ -25,7 +25,7 @@ export async function check(t){
     assert.equal(await l('.vpPanel:visible').count(),0)
   }
   const desks=[
-    ['dsh-feedback-inbox','.fiOriginal'],
+    ['dsh-feedback-inbox','.fInbox'],
     ['dsh-qingfa','.vQingfa iframe'],
     ['dsh-mind-workbench','.mapFrame','.smm-node'],
     ['lime-room','.extPanel','.track']

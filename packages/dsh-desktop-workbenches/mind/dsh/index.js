@@ -270,13 +270,13 @@ async function listDocuments(root) {
   return documents
 }
 
-function exampleDocument(id, name) {
+function emptyDocument(id, name) {
   return {
     id,
     name,
     createdAt: new Date().toISOString(),
     data: {
-      root: id===DEFAULT_DOCUMENT_ID ? styleMap(outlineToMindMap("# 周末城市漫游\n- 沿着河岸\n  - 清晨骑行\n  - 看渡船靠岸\n- 巷子里的店\n  - 买一只刚出炉的可颂\n  - 逛独立书店\n- 带上相机\n  - 收集路牌与招贴\n  - 拍一张合影\n- 日落之前\n  - 在老桥上等晚霞\n  - 选九张照片做成相册")) : { data: { text: name }, children: [] },
+      root: { data: { text: name }, children: [] },
       theme: mapLook(),
       layout: 'mindMap',
       config: {},
@@ -302,7 +302,7 @@ async function ensureDefaultDocument(root) {
       await writeState(root, state)
     }
     document = (await readDocument(root, DEFAULT_DOCUMENT_ID))
-      || (await writeDocument(root, exampleDocument(DEFAULT_DOCUMENT_ID, '周末城市漫游')))
+      || (await writeDocument(root, emptyDocument(DEFAULT_DOCUMENT_ID, '双击输入主题')))
   }
   return { document, state }
 }
@@ -548,7 +548,7 @@ export function apply(ctx, config) {
         const data = normalizeData(payload.data)
         const existing = await readDocument(root, id)
         // 只有 documents 接口与 mindmap_write 能创建文档；这条路由只保存**已存在**的文档。
-        // 早期版本在这里兜底创建（`|| exampleDocument(id, id)`），代价有两个：
+        // 早期版本在这里兜底创建（`|| emptyDocument(id, id)`），代价有两个：
         //   1. 删除文档的瞬间画布仍在自动保存（400ms 防抖 + 卸载时 sendBeacon），
         //      被删掉的文档会带着空数据复活，并且名字变成它的 id（就是列表里
         //      `map-xxxx-yyyy` 那种条目的来源）；
@@ -616,7 +616,7 @@ export function apply(ctx, config) {
 
         if (action === 'create') {
           const id = newDocumentId()
-          document = await writeDocument(root, exampleDocument(id, normalizeName(payload.name, '未命名导图')))
+          document = await writeDocument(root, emptyDocument(id, normalizeName(payload.name, '未命名导图')))
           activeDocumentId = id
         } else if (action === 'import') {
           const id = newDocumentId()

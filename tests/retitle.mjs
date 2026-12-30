@@ -3,6 +3,7 @@ import {open} from './common.mjs'
 export async function check(t){
  const {wait,snap}=t
  const {l,tap,send,until}=await open(t)
+ await t.p.evaluate(()=>localStorage.setItem('dsh.duo.inbox.v1',JSON.stringify({items:[{id:'qa',title:'希望保存',note:'',state:0,quotes:[{who:'本地',source:'测试',text:'保存草稿不方便',color:0}]}],selected:'qa'})))
  await tap('[data-duo="local:dsh-feedback-inbox"] .bwUse')
  const title=l('.fiRead h1:visible'),original=l('.fiOriginal p:visible').first(),notes=l('.fiNotes textarea:visible')
  await title.waitFor()
