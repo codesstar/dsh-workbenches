@@ -2,7 +2,7 @@ import {open} from './common.mjs'
 import assert from 'node:assert/strict'
 export async function check(t){
  const {p,wait,snap}=t
- const {l,tap,resize,q}=await open(t)
+ const {l,tap,resize,q,sidebar}=await open(t)
  p.setDefaultTimeout(4000)
  const vis=s=>l(s).filter({visible:true}).first()
  const check=async (s,on=true)=>assert.equal(await vis(s).isVisible(),on,s+' '+on)
@@ -10,7 +10,7 @@ export async function check(t){
  const switchTo=async id=>{await tap('.tsTab[data-target="'+id+'"]');await wait(600)}
  const sidebarDesk=async id=>{
    const target='[data-pinned-id="'+id+'"] .bwPinnedOpen'
-   if(!await vis(target).isVisible()){await tap('[data-sidebar-opener]');await wait(440)}
+   if(!await vis(target).isVisible())await sidebar()
    await tap(target);await wait(750)
  }
  const noSwitcher=async()=>assert.equal(await l('.tsSlot,.tsPopup').count(),0)

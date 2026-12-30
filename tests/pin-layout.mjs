@@ -4,7 +4,7 @@ import {open} from './common.mjs'
 // Runs against the desktop renderer with its own temporary profile.
 export async function check(t){
   const {p,wait,snap}=t
-  const {l,resize,tap,q}=await open(t)
+  const {l,resize,tap,q,sidebar}=await open(t)
   const config='.bwSettings',pins='.bwSidebarPins'
   const tab=name=>'#dsh-workbench-'+name+'-tab'
   const first='[data-duo="local:dsh-qingfa"]'
@@ -170,7 +170,7 @@ export async function check(t){
   await tap(first+' .bwUse.open')
   await l('.vQingfa').first().waitFor({timeout:9000})
   await wait(650)
-  if(!await l('.bwSide').isVisible())await tap('[data-sidebar-opener]')
+  await sidebar()
   await count('.duoCurrent,.bwActive',0)
   await count(pinRows,4)
   await count('.bwSide .duoBack,.bwCurrentName',0)
@@ -180,7 +180,7 @@ export async function check(t){
   await l('[class*="_heroWorkspaceRow"]').first().waitFor()
   await wait(470)
   await count('.duoBack',0)
-  if(!await l('.dshWbWorkbenchHome').isVisible())await tap('[data-sidebar-opener]')
+  await sidebar()
   await tap('.dshWbWorkbenchHome')
   await l('.bwDirectory').first().waitFor()
   await settings('pins');await option('pinStyle','icons');await close()
@@ -248,7 +248,7 @@ export async function check(t){
   await l('.vQingfa').first().waitFor({timeout:9000})
   const draft='卸载重装以后保留的草稿'
   await q.locator('#content').fill(draft);await wait(800)
-  if(!await l('.bwSide').isVisible())await tap('[data-sidebar-opener]')
+  await sidebar()
   await tap('.dshWbWorkbenchHome');await l('.bwDirectory').first().waitFor({timeout:9000})
   await uninstall(first);await tap('.bwConfirmUninstall')
   await count('.duoBack',0);await count(first+' .bwPinBtn',0)

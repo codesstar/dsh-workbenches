@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {open} from './common.mjs'
 export async function check(t){
   const {p,snap,wait}=t
-  const {l,tap,resize}=await open(t)
+  const {l,tap,resize,sidebar}=await open(t)
   const f=p.frameLocator('.studioFrame:visible')
   const el=s=>f.locator(s).filter({visible:true}).first(), act=a=>el('[data-act="'+a+'"]').click()
   const save=()=>el('#dialogForm button[type=submit]').click()
@@ -74,7 +74,7 @@ export async function check(t){
   await wait(1300)
   if(!await l('.studioFrame:visible').count()){
     if(!await l('.bwDirectory').count()){
-      if(!await l('.dshWbWorkbenchHome').isVisible())await tap('[data-sidebar-opener]')
+      await sidebar()
       await tap('.dshWbWorkbenchHome')
     }
     await tap('[data-duo="local:studio-live-1"] .bwUse.open')
@@ -86,7 +86,7 @@ export async function check(t){
   await snap('08-窄窗')
   await resize(1340,862)
   const directory=async()=>{
-    if(!await l('.dshWbWorkbenchHome').isVisible())await tap('[data-sidebar-opener]')
+    await sidebar()
     await tap('.dshWbWorkbenchHome')
   }
   const card='[data-duo="local:studio-live-1"]'

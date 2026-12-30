@@ -2,6 +2,25 @@ import assert from 'node:assert/strict'
 export async function normal({p,wait,snap},anchor='.vsLink'){
   const l=s=>p.locator(s)
   const tap=async s=>{await l(s).filter({visible:true}).last().click();await wait(260)}
+  // The macOS shell offers a separate opener. The Windows title bar
+  // keeps the existing toggle available when its sidebar is collapsed.
+  const sidebar=async()=>{
+    const home=l('.dshWbWorkbenchHome').first()
+    if(await home.isVisible())return
+    const reveal=l('html[data-windows-titlebar] [data-sidebar-toggle], html:not([data-windows-titlebar]) [data-sidebar-opener]').filter({visible:true}).first()
+    try{
+      await reveal.or(home.filter({visible:true})).first().waitFor()
+      if(!await home.isVisible())await reveal.click()
+      await home.waitFor()
+      await wait(270)
+    }catch(error){
+      console.log('sidebar controls',await p.evaluate(()=>({
+        windows:document.documentElement.hasAttribute('data-windows-titlebar'),
+        controls:[...document.querySelectorAll('[data-sidebar-opener],[data-sidebar-toggle]')].map(el=>[el.hasAttribute('data-sidebar-toggle')?'toggle':'opener',el.offsetWidth,el.offsetHeight])
+      })))
+      throw error
+    }
+  }
   await p.emulateMedia({colorScheme:'dark'})
   await l(anchor).first().waitFor({timeout:10000})
   const send=async text=>{
@@ -33,5 +52,5 @@ export async function normal({p,wait,snap},anchor='.vsLink'){
     await client.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false})
     await wait(400)
   }
-  return {l,tap,send,answer,ledger,q,resize}
+  return {l,tap,send,answer,ledger,q,resize,sidebar}
 }

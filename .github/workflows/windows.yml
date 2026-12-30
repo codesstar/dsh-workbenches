@@ -27,6 +27,11 @@ jobs:
       - run: node tests/run.mjs updates
       - run: node tests/run.mjs smoke
       - run: node tests/run.mjs tour
+      - run: node tests/run.mjs studio
+        env:
+          DSH_SAMPLE_NO_KEY: "1"
+      - run: node tests/run.mjs pin-layout
+      - run: node tests/run.mjs studio-catalog
       - run: node tests/run.mjs current
       - run: node tests/run.mjs library
       - run: node tests/run.mjs retitle

@@ -3,11 +3,11 @@ import {open} from './common.mjs'
 import {recipes} from '../packages/dsh-desktop-workbenches/studio/catalog.mjs'
 export async function check(t){
  const {p,snap,wait}=t
- const {tap,l}=await open(t)
+ const {tap,l,sidebar}=await open(t)
  const f=p.frameLocator('.studioFrame:visible')
  const el=s=>f.locator(s).filter({visible:true}).first()
  const back=async()=>{
-   if(!await l('.dshWbWorkbenchHome').isVisible())await tap('[data-sidebar-opener]')
+   await sidebar()
    await tap('.dshWbWorkbenchHome')
  }
  for(const {id,spec} of recipes){

@@ -2,10 +2,9 @@ import {open} from './common.mjs'
 import assert from 'node:assert/strict'
 export async function check(t){
  const {p,snap,wait}=t
- const {l,tap,resize}=await open(t)
+ const {l,tap,resize,sidebar}=await open(t)
  const guide='.studioWelcome',next='[data-tour-next]',task='[data-duo="local:studio-personal"]'
  const pin='.bwSidebarPins .bwPinned'
- const sidebar=async()=>{if(!await l('.dshWbWorkbenchHome').isVisible())await tap('[data-sidebar-opener]')}
  const chat=async()=>{
    await sidebar()
    await p.getByText('新会话',{exact:true}).filter({visible:true}).first().click()
