@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict'
+import {open} from './common.mjs'
+import {calls} from './stream.mjs'
+
+export async function check(t){
+  const {p,wait,snap}=t
+  const {l,tap,send,resize}=await open(t)
+  const live=process.env.DSH_SAMPLE_MODEL==='1'
+  const frame=l('.mapFrame:visible')
+  const ready=async()=>{
+    await p.frameLocator('.mapFrame').locator('.smm-node').first().waitFor({timeout:18000})
+    await wait(750)
+  }
+  const read=()=>frame.evaluate(e=>e.contentWindow.dshMindWorkbench.snapshotNodes())
+  const saved=async()=>frame.evaluate(async e=>{
+    const w=e.contentWindow,doc=w.dshMindWorkbench.state.documentId
+    const response=await w.fetch('/api/dsh-mind-workbench/session?id='+encodeURIComponent(doc))
+    return (await response.json()).document.data.root
+  })
+  const labels=async()=>(await read()).nodes.map(({active,...node})=>node)
+  const addCard='[data-node-action="addNode"]'
+  const propose=async text=>{
+    const n=await l(addCard).count()
+    await send(text)
+    const card=l(addCard).nth(n)
+    await card.waitFor({timeout:live?105000:17000})
+    await wait(560)
+    assert.equal(await card.getAttribute('data-node-change'),'preview')
+    assert.doesNotMatch(await l('body').innerText(),/不支持向已有导图|只能新建导图/)
+    return card
+  }
+  const act=async(card,action)=>{
+    await card.locator('[data-map="'+action+'"]').click()
+    await card.locator('[data-map="'+(action==='add'?'undo':'add')+'"]').waitFor({timeout:7000})
+    await wait(380)
+  }
+  const resume=async()=>{
+    if(await l('.vBubble:visible,.vgResume:visible').count())await tap('.vBubble:visible,.vgResume:visible')
+    await wait(380)
+  }
+  const newMap=async()=>{
+    const previous=await frame.getAttribute('data-doc')
+    await tap('.mapBar .mapNew')
+    await l('.mapDialog input').fill('春节旅行计划')
+    await tap('.mapDialog button[type=submit]')
+    await p.waitForFunction(id=>document.querySelector('.mapFrame')?.dataset.doc!==id,previous)
+    await ready()
+    assert.notEqual((await read()).doc,previous)
+  }
+  await tap('[data-duo="local:dsh-mind-workbench"] .bwUse')
+  await ready()
+  await newMap()
+  await frame.evaluate(e=>{
+    const m=e.contentWindow.dshMindWorkbench.mindMap
+    const node=(text,children=[])=>({data:{text,uid:crypto.randomUUID()},children})
+    m.setData(node('春节旅行计划',[
+      node('目的地与日期',[node('出发与返程日期')]),node('交通',[node('车票预订')]),
+      node('住宿',[node('酒店预订')]),node('行程'),node('预算')
+    ]))
+  })
+  await wait(1150)
+  await frame.evaluate(e=>e.contentWindow.dshMindWorkbench.fit())
+  await resume()
+  const {doc}=await read()
+  const before=await labels()
+  const tree=await saved()
+  assert.equal(tree.children.length,5)
+  const prompt='帮我增加一个 人员安排'
+  const first=await propose(prompt)
+  assert.deepEqual(await first.locator('.wbChange > :is(span,strong)').allTextContents(),['春节旅行计划','人员安排'])
+  assert.deepEqual(await labels(),before)
+  assert.deepEqual(await saved(),tree)
+  await snap('01-原图新增待确认')
+  await act(first,'add')
+  assert.equal((await read()).doc,doc)
+  const after=await labels(),branch=after.find(n=>n.label==='人员安排')
+  assert.ok(branch&&branch.parent.uid===before[0].uid)
+  assert.equal(after.length,before.length+1)
+  const now=await saved()
+  assert.equal(now.children.at(-1).data.uid,branch.uid)
+  assert.deepEqual(now.children.slice(0,-1),tree.children)
+  await snap('02-添加到原图')
+  await first.locator('[data-map=locate]').click()
+  await l('.vgResume:visible').waitFor()
+  await wait(530)
+  assert.ok((await read()).nodes.find(n=>n.uid===branch.uid).active)
+  await snap('03-定位人员安排')
+  console.log('PASS screenshot prompt, no early write, same document, one new child and persisted siblings')
+  await resume()
+  await act(first,'undo')
+  assert.deepEqual(await labels(),before)
+  assert.deepEqual((await saved()).children,tree.children)
+  console.log('PASS locate and undo only inserted node')
+  const child=await propose('请在交通下面添加一个子节点「接送安排」')
+  assert.deepEqual(await child.locator('.wbChange > :is(span,strong)').allTextContents(),['交通','接送安排'])
+  await act(child,'add')
+  assert.equal((await saved()).children[1].children.length,2)
+  const second=(await labels()).find(n=>n.label==='接送安排')
+  assert.equal(second.parent.uid,before.find(n=>n.label==='交通').uid)
+  await snap('04-指定父节点')
+  console.log('PASS add under a named parent, original children retained')
+  if(live)return
+  const payload=JSON.stringify(calls.at(-1).input)
+  assert.doesNotMatch(payload,/出发与返程日期|车票预订|酒店预订/)
+  const refuse=async(text,reason)=>{
+    const start=calls.length,previous=await labels(),cardCount=await l(addCard).count()
+    await send(text)
+    const last=()=>JSON.stringify(calls.slice(start).at(-1)?.input.findLast(x=>x.type==='function_call_output')?.output||'')
+    for(let i=0;i<75&&!reason.test(last());i++)await wait(200)
+    assert.match(last(),reason)
+    await wait(540)
+    assert.deepEqual(await labels(),previous)
+    assert.equal(await l(addCard).count(),cardCount)
+  }
+  await refuse('请在交通下面再加一个接送安排',/已有同名分支/)
+  console.log('PASS duplicate child rejected')
+  await p.reload()
+  await ready()
+  await resume()
+  assert.equal((await read()).doc,doc)
+  assert.ok((await labels()).some(n=>n.uid===second.uid))
+  await act(child,'undo')
+  assert.equal((await saved()).children[1].children.length,1)
+  console.log('PASS reloaded document and card, undo after reload, unrelated labels stay local')
+  const traffic=before.find(n=>n.label==='交通')
+  await frame.evaluate((e,uid)=>{const api=e.contentWindow.dshMindWorkbench;api.locateNode(api.state.documentId,uid)},traffic.uid)
+  await wait(680)
+  const selected=await propose('在这个节点下增加司机名单')
+  assert.equal(await selected.locator('.wbChange span').innerText(),'交通')
+  await act(selected,'add')
+  const driver=(await labels()).find(n=>n.label==='司机名单')
+  await frame.evaluate((e,uid)=>{
+    const m=e.contentWindow.dshMindWorkbench.mindMap
+    m.execCommand('INSERT_CHILD_NODE',false,[m.renderer.findNodeByUid(uid)],{text:'<p>后续手动添加</p>',richText:true})
+  },driver.uid)
+  await wait(930)
+  await selected.locator('[data-map=undo]').click()
+  await selected.locator('.vaState').filter({hasText:'已保留'}).waitFor({timeout:3500})
+  assert.equal((await labels()).find(n=>n.label==='后续手动添加').parent.uid,driver.uid)
+  console.log('PASS selected node targeting and protected manual descendants')
+  const stale=await propose('增加一级分支「行李打包」')
+  assert.equal(await stale.locator('.wbChange span').innerText(),'春节旅行计划')
+  await resize(435,758)
+  await snap('05-窄屏新增')
+  assert.ok(await l('.vpCurrent:visible span').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await resize(1340,862)
+  await frame.evaluate((e,uid)=>e.contentWindow.dshMindWorkbench.mindMap.renderer.findNodeByUid(uid).setText('<p>手动更新行程</p>',true),before[0].uid)
+  await wait(840)
+  await stale.locator('[data-map=add]').click()
+  await stale.locator('.vaState').filter({hasText:'已变化'}).waitFor({timeout:3500})
+  assert.ok(!(await labels()).some(n=>n.label==='行李打包'))
+  console.log('PASS parent renamed after proposal, no redirect or write')
+  await frame.evaluate((e,uid)=>e.contentWindow.dshMindWorkbench.mindMap.renderer.findNodeByUid(uid).setText('<p>住宿</p>',true),before.find(n=>n.label==='预算').uid)
+  await wait(830)
+  await refuse('请在住宿下加一个分支「同名节点测试」',/多个匹配/)
+  console.log('PASS ambiguous names prompt for selection')
+  await newMap()
+  const pristine=await saved()
+  await resume()
+  await stale.locator('[data-map=add]').click()
+  await stale.locator('.vaState').filter({hasText:'请先点「定位原图」'}).waitFor({timeout:3500})
+  assert.deepEqual(await saved(),pristine)
+  await stale.locator('[data-map=locate]').click()
+  await p.waitForFunction(id=>document.querySelector('.mapFrame')?.dataset.doc===id,doc)
+  await ready()
+  assert.equal((await read()).doc,doc)
+  assert.equal((await read()).nodes[0].uid,before[0].uid)
+  await l('.vgResume:visible').waitFor()
+  assert.ok(!(await labels()).some(n=>n.label==='行李打包'))
+  console.log('PASS different map with same name untouched, locate returns to original')
+}

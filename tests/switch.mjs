@@ -29,6 +29,8 @@ export async function check(t){
  assert.equal(await l('.bwSettings .tsHint span').innerText(),'进入工作台时自动展开切换栏，点击正文也不会收起。')
  await tap('.bwSettings .tsTriggers [data-option="click"]')
  await snap('顶栏设置')
+ // Exercise the legacy pinned-first switcher independently of open tabs.
+ await tap('.bwSettings [data-field="topScope"] [data-option="all"]')
  await tap('.bwSettings footer button:last-child')
  await tap('[data-duo="local:dsh-mind-workbench"] .bwUse')
  await wait(1550)

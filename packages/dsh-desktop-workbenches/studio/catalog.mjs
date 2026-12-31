@@ -28,6 +28,10 @@ export const recipes=[
   recipe('personal','个人任务','效率','把待办排进今天，记录完成情况','任务','board','任务名称',[stage('状态','待办','进行中','已完成'),date('到期日'),memo()],[move('推进')],[due,{label:'已完成',op:'eq',field:'stage',value:'已完成'}],'blue')
 ]
 export function registerStudio(registry){
+  registry.apps.set('studio-home',{id:'studio-home',studio:true,title:'工作台工坊',description:'继续调整正在制作的工作台草稿。'})
+  registry.routes.set('studio-home.design',{app:'studio-home',key:'design',name:'studio-home.design',mode:'draft',
+    summary:'只修改当前制作的设计草稿。要试填记录时先出确认框，禁止操作安装版。',
+    fields:{spec:'修改后的完整工作台结构',summary:'本次修改',rows:'仅试填时传一条',kind:'仅试填时用 trial'}})
   for(const item of [...recipes,...Array.from({length:24},(_,n)=>({id:'studio-live-'+(n+1)}))]){
     const {id,spec}=item
     const title=spec?.name||'自建工作台'

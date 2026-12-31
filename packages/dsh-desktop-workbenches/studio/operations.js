@@ -1,5 +1,5 @@
 // Run a bounded, validated plan against one installed workbench. Never evaluate text as code.
-function planResult(spec,rows,plan,last,question){
+export function planResult(spec,rows,plan,last,question){
  const fail=s=>{throw new Error(s)}
  const validate=condition=>{if(!condition)fail('这次操作和当前字段不匹配，没有修改记录。请补充名称、字段和目标值。')}
  const label=x=>x===false?'否':x===true?'是':String(x??'').trim()||'未填写'

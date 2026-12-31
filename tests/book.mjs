@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 export async function check(t){
  const {p,wait,snap}=t
  const {l,tap,send,chat,until}=await open(t)
- assert.equal(await l('.bwRow .bwUse.open').count(),4)
+ assert.equal(await l('.bwRow .bwUse.open').count(),5)
  await chat()
  assert.equal(await l('.extPanel').count(),0)
  await send('我们组五个人明天下午两点要碰一下改版，帮忙留个能坐得下的屋子，聊一个小时。')

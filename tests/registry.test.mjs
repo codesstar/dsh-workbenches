@@ -16,16 +16,20 @@ for(const [prompt,op] of [
  ['查看最近的轻发草稿','dsh-qingfa.inspect'],['当前选中的是哪条反馈','dsh-feedback-inbox.inspect'],
  ['帮忙取消预订','lime-room.cancel'],['会议改期','lime-room.reschedule'],
  ['帮我存个草稿','dsh-qingfa.create'],['发一篇文章到公众号','dsh-qingfa.prepare'],['可以帮我群发吗','dsh-qingfa.prepare'],
+ ['帮我画一张周末出游计划的思维导图','dsh-mind-workbench.create'],['画一张周末城市漫游的思维导图','dsh-mind-workbench.create'],
  ['建一张组织关系图','dsh-mind-workbench.create'],['查一下还有几条反馈没解决','dsh-feedback-inbox.counts'],
  ['我想看看最近的反馈','dsh-feedback-inbox.counts'],['还有哪些待处理','dsh-feedback-inbox.counts'],
- ['帮我把这一块换成 亲密关系','dsh-mind-workbench.rename'],
+ ['帮我把这一块换成 亲密关系','dsh-mind-workbench.rename'],['帮我增加一个 人员安排','dsh-mind-workbench.add'],
+ ['这一半帮我去掉','dsh-mind-workbench.remove'],['删除导图分支','dsh-mind-workbench.remove'],
  ['明天下午帮忙订个会议室','lime-room.book'],['帮我新增一条反馈','dsh-feedback-inbox.capture']
 ])test(prompt,()=>assert.ok(names(shortlist(catalog,ids,prompt)).includes(op)))
 test('查看列表只读，修改原图需确认，单个工作台内候选完整',()=>{
  const map='dsh-mind-workbench',box='dsh-feedback-inbox'
  assert.equal(catalog.routes.get(map+'.rename').mode,'confirm')
+ assert.equal(catalog.routes.get(map+'.add').mode,'confirm')
+ assert.equal(catalog.routes.get(map+'.remove').mode,'confirm')
  assert.equal(catalog.routes.get(box+'.counts').mode,'read')
- assert.deepEqual(names(shortlist(catalog,[map],'把这一块换成别的',null,6)).sort(),[map+'.create',map+'.inspect',map+'.rename'])
+ assert.deepEqual(names(shortlist(catalog,[map],'把这一块换成别的',null,6)).sort(),[map+'.add',map+'.create',map+'.inspect',map+'.remove',map+'.rename'])
  assert.deepEqual(Object.keys(catalog.routes.get(box+'.counts').fields),['status'])
 })
 test('停用和指定范围优先于历史追问',()=>{

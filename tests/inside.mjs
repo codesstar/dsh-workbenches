@@ -27,7 +27,10 @@ export async function check(t){
  console.log('visible tools',await l('.vBubble:visible,.vgResume:visible,.paShot button:visible').count())
  await tap('.vBubble:visible,.vgResume:visible')
  await wait(600)
- assert.match(await l('.duoBadge:visible').first().innerText(),new RegExp(name))
+ const quote=l('.dirQuote:visible').first()
+ assert.match(await quote.getAttribute('aria-label'),/^引用当前/)
+ await quote.hover()
+ await p.getByRole('tooltip').filter({hasText:name+' · 引用当前'}).waitFor({timeout:3600})
  const input=l('[data-composer-input]:visible').first()
  await tap('.tryButton:visible')
  await snap('试一试')
@@ -52,10 +55,14 @@ export async function check(t){
   await tap('.dirQuote:visible')
   await wait(500)
   console.log('quote', (await input.innerText()).slice(0,72))
+  const source='[data-workbench-quote="local:'+id+'"]'
+  assert.equal(await input.locator(source+' .bwTile').count(),1)
+  assert.ok((await input.locator(source).innerText()).startsWith(name))
   await snap('引用')
   const msg='只阅读这次引用，用一句话复述其中的具体内容。不要执行操作。'
   await send(msg)
   await answer(msg,quoted)
+  await l(source+':not([data-removable]) .bwTile').first().waitFor({timeout:4500})
   if(!live){
     const data=JSON.stringify(calls.at(-1)?.input)
     assert.match(data,new RegExp(quoted))

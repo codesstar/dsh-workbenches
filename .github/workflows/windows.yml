@@ -23,11 +23,29 @@ jobs:
         with:
           node-version: 24
       - run: node tools/launch.mjs --check
-      - run: node --test tests/registry.test.mjs tests/updates.test.mjs tests/studio.test.mjs
+      - run: node --test tests/registry.test.mjs tests/updates.test.mjs tests/studio.test.mjs tests/delivery.test.mjs
+      - run: node tests/run.mjs market-details
+      - run: node tests/run.mjs picker
+      - run: node tests/run.mjs top-tabs
+      - run: node tests/run.mjs installed-picker
+      - run: node tests/run.mjs workspace-menu
+      - run: node tests/run.mjs mind-add
+      - run: node tests/run.mjs workbench-question
+      - run: node tests/run.mjs mind-remove
+      - run: node tests/run.mjs mind-removal-guards
+      - run: node tests/run.mjs feedback-batch
+      - run: node tests/run.mjs qingfa-images
+      - run: node tests/run.mjs panel-width
+      - run: node tests/run.mjs composer-actions
+      - run: node tests/run.mjs quote-source
+      - run: node tests/run.mjs studio-dialogue
       - run: node tests/run.mjs updates
       - run: node tests/run.mjs smoke
       - run: node tests/run.mjs tour
       - run: node tests/run.mjs studio
+        env:
+          DSH_SAMPLE_NO_KEY: "1"
+      - run: node tests/run.mjs workshop
         env:
           DSH_SAMPLE_NO_KEY: "1"
       - run: node tests/run.mjs pin-layout

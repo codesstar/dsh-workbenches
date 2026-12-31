@@ -42,7 +42,7 @@ jobs:
             choco install innosetup --yes --no-progress
           }
       - run: node tools/launch.mjs --check
-      - run: node --test tests/registry.test.mjs tests/updates.test.mjs tests/studio.test.mjs
+      - run: node --test tests/registry.test.mjs tests/updates.test.mjs tests/studio.test.mjs tests/delivery.test.mjs
       - run: node tools/desktop/build.mjs .qa/native
       - name: Mount the disk image and copy the app like Finder
         if: runner.os == 'macOS'
@@ -92,8 +92,31 @@ jobs:
         run: node tests/run.mjs studio
         env:
           DSH_SAMPLE_NO_KEY: "1"
+      - name: Open, pin and resume the built-in workshop
+        run: node tests/run.mjs workshop
+        env:
+          DSH_SAMPLE_NO_KEY: "1"
       - name: Generate a design via the local provider and confirm a native write
         run: node tests/run.mjs studio-ai
+      - run: node tests/run.mjs market-details
+      - run: node tests/run.mjs picker
+      - run: node tests/run.mjs top-tabs
+      - run: node tests/run.mjs installed-picker
+      - run: node tests/run.mjs workspace-menu
+      - run: node tests/run.mjs mind-add
+      - run: node tests/run.mjs workbench-question
+      - run: node tests/run.mjs mind-remove
+      - run: node tests/run.mjs mind-removal-guards
+      - run: node tests/run.mjs feedback-batch
+      - run: node tests/run.mjs qingfa-images
+      - run: node tests/run.mjs panel-width
+      - run: node tests/run.mjs composer-actions
+      - run: node tests/run.mjs quote-source
+      - run: node tests/run.mjs studio-dialogue
+      - name: Verify the same Studio draft in floating and full conversations
+        run: node tests/run.mjs studio-shared
+      - name: Verify workbench name, icon, installation and update
+        run: node tests/run.mjs studio-identity
       - run: node tests/run.mjs updates
       - name: Verify sidebar layouts, favorites and preference migration
         run: node tests/run.mjs pin-layout

@@ -14,7 +14,7 @@ export async function check(t){
  await l(disabled).hover();await tap(disabled+' .bwUninstall')
  await tap('.bwConfirmUninstall')
  await wait(500)
- assert.equal(await l('.bwUse.open').count(),3)
+ assert.equal(await l('.bwUse.open').count(),4)
  await chat()
  await waitFor('检查正文','正常答复保留。')
  await snap('协议过滤')

@@ -33,7 +33,7 @@ env.DSH_PERMISSION_MODE='read-only'
 env.DSH_DEV_MOBILE_PORT=String(44000+process.pid%3800)
 env.DSH_VIRTUAL_LAB_START='history-preview'
 if(process.env.DSH_SAMPLE_NO_KEY==='1'){
- if(!['quick','studio','smoke','tour','settings','glance','floating'].includes(process.argv[2]))throw Error('No-key runs are for local-only tests')
+ if(!['quick','studio','workshop','smoke','tour','settings','glance','floating'].includes(process.argv[2]))throw Error('No-key runs are for local-only tests')
 }else if(process.env.DSH_SAMPLE_MODEL==='1'){
  // Optional live tests explicitly opt into a developer-owned, external profile.
  if(!process.env.DSH_TEST_MODEL_CONFIG)throw Error('需要单独提供测试配置文件')

@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import {open} from './common.mjs'
+
+export async function check(t){
+  const {p,wait,out,snap}=t
+  const {l,tap,send,resize}=await open(t)
+  const desk='local:dsh-qingfa'
+  const panel=l('.dshWbConversation:visible'),input=panel.locator('[data-composer-input]:visible').first()
+  const current=()=>p.evaluate(k=>JSON.parse(localStorage.getItem('dsh.virtual-desktop.v1')).last[k],desk)
+  const folder=panel.locator('.vpCurrent:visible')
+  const hero=panel.locator('[class*="_heroWorkspaceRow"] button[aria-haspopup="menu"]').first()
+  const menu=l('[role=menu]:visible').filter({hasText:'添加工作区'})
+  const items=menu.locator('button[role=menuitem]')
+  const search=p.getByPlaceholder('搜索工作区',{exact:true})
+  const add=async name=>{
+    await tap('.vfTitle')
+    await tap('.vpTools [aria-label="新建工作区"]')
+    await l('.vpCreate input').fill(name)
+    await l('.vpCreate input').press('Enter')
+    await l('.vfPanel').waitFor({state:'detached'})
+    await wait(670)
+  }
+  const message=async()=>{
+    await send('查看最近的轻发草稿，看看有没有鸢尾花笔记。')
+    await panel.locator('[data-doc-list=qingfa]').first().waitFor({timeout:20000})
+    await wait(700)
+  }
+  const close=async()=>{
+    await p.keyboard.press('Escape')
+    await menu.waitFor({state:'hidden'})
+    await wait(240)
+  }
+  const pick=async name=>{
+    await items.filter({hasText:name}).first().click()
+    await menu.waitFor({state:'hidden'})
+    await wait(670)
+  }
+  const show=async(button,selected)=>{
+    await button.click()
+    await search.waitFor({timeout:3800})
+    await menu.waitFor()
+    await wait(250)
+    assert.equal(await l('.vfPanel').count(),0)
+    assert.equal(await items.count(),4)
+    assert.equal(await menu.locator('button[class*="_selected"]').innerText(),selected)
+    assert.equal(await button.getAttribute('aria-expanded'),'true')
+    const box=await menu.boundingBox()
+    assert.ok(await p.evaluate(r=>r.x>=0&&r.y>=0&&r.x+r.width<=innerWidth&&r.y+r.height<=innerHeight,box))
+    return {width:box.width,height:box.height,rows:await items.allInnerTexts(),classes:await menu.getAttribute('class')}
+  }
+  await tap('[data-duo="'+desk+'"] .bwUse')
+  await tap('.vBubble:visible,.vgResume:visible')
+  await wait(420)
+  await add('用户体验')
+  await add('内容创作')
+  const original=await current()
+  const native=await show(hero,'内容创作')
+  await snap('01-新会话原生菜单')
+  await close()
+  await message()
+  const draft='留在内容创作的草稿'
+  await input.focus()
+  await p.keyboard.insertText(draft)
+  await wait(320)
+  assert.deepEqual(await show(folder,'内容创作'),native)
+  await p.mouse.move(140,78)
+  await snap('02-对话中的工作区')
+  const rect=await menu.boundingBox()
+  await p.screenshot({path:path.join(out,'03-文件夹局部.png'),clip:{
+    x:rect.x-16,y:Math.min(rect.y-56,(await folder.boundingBox()).y-10),width:248,height:rect.height+105
+  },scale:'css'})
+  await search.fill('不存在的工作区')
+  await wait(180)
+  assert.equal(await items.count(),1)
+  await search.fill('体验')
+  assert.equal(await items.count(),2)
+  await close()
+  assert.equal(await current(),original)
+  await show(folder,'内容创作')
+  await pick('内容创作')
+  assert.equal(await current(),original)
+  assert.ok((await input.innerText()).includes(draft))
+  console.log('PASS same native menu, selection, search, empty, escape and reselect',native)
+  await tap('.vfTitle')
+  await l('.vfPanel .vpNew').waitFor()
+  await snap('04-标题仍切会话')
+  await tap('.vpCurrent:visible')
+  await menu.waitFor()
+  assert.equal(await l('.vfPanel').count(),0)
+  await pick('用户体验')
+  await hero.waitFor({timeout:4200})
+  assert.equal(await hero.innerText(),'用户体验')
+  assert.notEqual(await current(),original)
+  assert.ok(!(await input.innerText()).includes(draft))
+  await tap('.vfTitle')
+  await tap('.vpGroup [data-chat-id="'+original+'"]')
+  assert.equal(await current(),original)
+  assert.ok((await input.innerText()).includes(draft))
+  assert.equal(await folder.innerText(),'内容创作')
+  console.log('PASS header isolates chats, workspace switch stays on desk, original draft restored')
+  await tap('.vfDock')
+  await resize(448,754)
+  await p.emulateMedia({colorScheme:'light'})
+  await wait(500)
+  await show(folder,'内容创作')
+  await snap('05-停靠浅色窄屏')
+  await search.fill('默认')
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await menu.waitFor({state:'hidden',timeout:5200})
+  await wait(570)
+  await hero.waitFor({timeout:4200})
+  assert.equal(await hero.innerText(),'默认工作区')
+  assert.equal(await l('.vQingfa iframe').count(),1)
+  console.log('PASS docked light mode, constrained viewport and keyboard selection')
+}

@@ -16,6 +16,12 @@
               medium: medium
               high: high
               max: max
+          - id: studio-test-two
+            name: Studio Pro
+            input: [text]
+            reasoningEfforts:
+              low: low
+              high: high
 - id: agent-default-model
   name: "@deepseek-ai/dsh-agent-default-model"
   config:

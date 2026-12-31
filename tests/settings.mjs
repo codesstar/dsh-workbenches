@@ -3,7 +3,7 @@ import {open} from './common.mjs'
 export async function check(t){
  const {p,snap,wait}=t
  const {l}=await open(t)
- assert.equal(await l('.bwRow .bwUse.open').count(),4)
+ assert.equal(await l('.bwRow .bwUse.open').count(),5)
  const click=async label=>{await p.getByText(label,{exact:true}).filter({visible:true}).first().click();await wait(500)}
  await click('新会话')
  await p.getByText('请选择模型',{exact:true}).first().waitFor()

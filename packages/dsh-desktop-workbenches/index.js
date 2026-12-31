@@ -1,7 +1,9 @@
+import {attachStudioSession} from './studio/session.mjs'
 import {registerStudio} from './studio/catalog.mjs'
-import {attachStudio,catalog as recipes,frameSource,usage} from './studio/model.mjs'
+import {attachStudio,catalog as recipes,frameSource,usage,drafting,nativeDesign} from './studio/model.mjs'
 import {apply as mountMind} from './mind/dsh/index.js'
 import {discover,shortlist,descriptions} from './registry.mjs'
+import {createDelivery} from './delivery.mjs'
 import { defineTool as defineDeskTool } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { localWorkbenchInstallTool } from './local-install-tool.mjs'
@@ -77,21 +79,15 @@ export function apply(ctx, config) {
   mountMind(ctx,{root:join(config.root,'mindmaps')})
   const store = createStateStore(config.root)
   attachStudio(ctx,readPayload)
-  // One capability per native submission. The random transport key never enters
+  attachStudioSession(ctx,readPayload)
+  // One grant per native submission. The random transport key never enters
   // model messages. Only the submitting renderer can claim and acknowledge a write.
   const registry=discover(join(dirname(fileURLToPath(import.meta.url)), '../../workbenches'))
   registerStudio(registry)
   const studio={id:'studio-home',title:'工作台工坊',description:'制作和修改自己的工作台',version:'1.0.0',html:frameSource(),recipes}
   const grants=new Map(), active=new WeakMap()
   const keyFor=(sid,rpc)=>JSON.stringify([sid,rpc])
-  const finish=(job,msg)=>{
-    if(!job||job.done)return
-    grants.delete(job.id)
-    clearTimeout(job.deadline)
-    job.done=true
-    job.wake?.()
-    job.resolve?.(msg||'本轮已结束。')
-  }
+  const finish=job=>job?.delivery.close()
   ctx.effect(()=>()=>{for(const job of grants.values())finish(job)},'release scoped workbench grants')
   const api=(path,fn)=>ctx.connection.fetch.register({
     path:'/api/desktop-workbenches/'+path,methods:['POST'],requestBody:'buffered',
@@ -106,35 +102,33 @@ export function apply(ctx, config) {
   ctx.connection.fetch.register({path:'/api/desktop-workbenches/capabilities',methods:['GET'],requestBody:'buffered',
     async fetch(){return Response.json([...Array.from(registry.apps.values()).filter(x=>!x.studio),studio],{headers:{'cache-control':'no-store'}})}
   })
-  api('linked-turn',({sessionId:sid,requestId:rpc,key,ids,focus,prior,editor,design})=>{
+  api('linked-turn',({sessionId:sid,requestId:rpc,key,ids,focus,prior,editor,design,imageCount})=>{
     const id=keyFor(sid,rpc)
     if(![sid,rpc].every(s=>typeof s==='string'&&s&&s.length<=240)||!/^[0-9a-f]{32}$/.test(key)||grants.has(id)||grants.size>=128||!Array.isArray(ids))throw Error()
     const allowed=Array.from(registry.apps.keys()).filter(k=>ids.includes(k)&&(!focus||focus===k)&&(!registry.apps.get(k)?.studio||focus===k&&design))
-    const studio=allowed.length===1&&registry.apps.get(focus)?.studio?usage(design):null
-    const job={id,sid,key,allowed,focus,prior,editor,studio,offered:new Map(),searches:0}
+    const draft=allowed.length===1&&focus==='studio-home'?drafting(design):null
+    const studio=draft?.hint||(allowed.length===1&&registry.apps.get(focus)?.studio?usage(design):null)
+    const job={id,sid,key,allowed,focus,prior,editor,studio,draft,offered:new Map(),searches:0}
+    if(allowed.includes('dsh-qingfa')&&Number.isSafeInteger(imageCount)&&imageCount>0)job.imageCount=imageCount
     grants.set(id,job)
-    job.deadline=setTimeout(()=>finish(job,'本次请求已过期'),300000)
-    job.deadline.unref?.()
+    job.delivery=createDelivery(()=>grants.delete(id),{timeout:studio?125000:18000})
     return {ok:true,watch:!!allowed.length}
   })
-  api('capability-delivery',async ({sessionId,requestId,key,result})=>{
+  api('capability-delivery',async ({sessionId,requestId,key,step,result})=>{
     const job=grants.get(keyFor(sessionId,requestId))
     if(!job||job.key!==key)return {done:true}
-    if(result!==undefined){
-      if(job.dispatched&&typeof result==='string')finish(job,result.slice(0,1300))
-      return {done:true}
-    }
-    if(!job.payload&&!job.done)await new Promise(resolve=>{
-      const timer=setTimeout(resolve,7000)
-      job.wake=()=>{clearTimeout(timer);resolve()}
-    })
-    if(job.done||job.dispatched)return {done:true}
-    if(!job.payload)return {wait:true}
-    job.dispatched=true
-    return {call:job.payload}
+    return job.delivery.receive({step,result})
   })
   function offer(job,query,prior){
-    const candidates=shortlist(registry,job.allowed,query,prior,job.focus?6:4,job.offered)
+    const scope=job.delivery.feedbackOnly?['dsh-feedback-inbox']:job.allowed
+    const candidates=shortlist(registry,scope,query,prior,job.focus?6:4,job.offered)
+    if(job.imageCount&&scope.includes('dsh-qingfa')&&(job.focus||/轻发|草稿|文章|短帖|原稿|文末/.test(query)))for(const name of ['dsh-qingfa.create','dsh-qingfa.attach']){
+      const op=registry.routes.get(name)
+      if(op&&!job.offered.has(name)&&!candidates.includes(op)){
+        if(candidates.length===(job.focus?6:4))candidates.splice(candidates.findLastIndex(item=>item.app!=='dsh-qingfa'),1)
+        candidates.push(op)
+      }
+    }
     for(const op of candidates)job.offered.set(op.name,op)
     return descriptions(registry,candidates)
   }
@@ -153,7 +147,7 @@ export function apply(ctx, config) {
       async execute(args,exec){
         exec.signal.throwIfAborted()
         const job=active.get(exec.agent)
-        if(!job||job.sid!==exec.agent.id||job.done||job.payload||!job.allowed.length)return '本轮工作台不可用，请勿重试。'
+        if(!job||job.sid!==exec.agent.id||job.delivery.closed||!job.allowed.length)return '本轮工作台不可用，请勿重试。'
         let data
         try{data=JSON.parse(args.input)}catch{return '需要合法的 JSON 对象字符串。'}
         if(!data||Array.isArray(data)||typeof data!=='object'||args.input.length>14500)return '参数不符合要求。'
@@ -172,16 +166,14 @@ export function apply(ctx, config) {
           const op=job.offered.get(args.action)
           if(!op||!job.allowed.includes(op.app))return '未提供该操作，请从本轮候选里选或 search。'
           if(!job.studio&&Object.keys(data).some(k=>!Object.hasOwn(op.fields,k)||!['string','boolean','number'].includes(typeof data[k])))return '请只用字段表中的标量参数。'
+          if(job.draft){
+            if(op.name!=='studio-home.design')return '本轮只能编辑工作台草稿。'
+            try{data=nativeDesign(data,job.draft.spec)}catch{return '设计不完整，未修改。请保留原来所有字段并检查格式。'}
+            if(data.kind!=='draft'&&data.kind!=='trial')return data.text||data.question||'设计没有变化。'
+          }
           payload={app:op.app,action:op.key,name:op.name,mode:op.mode,data}
         }
-        const result=new Promise(resolve=>{job.resolve=resolve})
-        const abort=()=>finish(job,'操作已中止，不再重试。')
-        exec.signal.addEventListener('abort',abort,{once:true})
-        clearTimeout(job.deadline)
-        job.deadline=setTimeout(abort,job.studio?125000:18000)
-        job.payload=payload
-        job.wake?.()
-        try{return await result}finally{exec.signal.removeEventListener('abort',abort)}
+        return job.delivery.submit(payload,exec.signal)
       }
     }))
     scoped.tools.guard(e=>e.name===workName?undefined:'此窗口只提供已启用的本机工作台。')
@@ -230,6 +222,13 @@ export function apply(ctx, config) {
         hints.push('用户询问当前选中哪一份、查看最近列表或实际预约时，须调用对应只读操作获取最新状态，不凭历史或上次回复推断。工作台能力介绍不需要查数据。引用和截图已足够回答时仅看用户提供的材料。')
         if(job.prior&&job.allowed.includes(registry.routes.get(job.prior)?.app))hints.push('上次待补充的操作 '+job.prior+'。本次如果换话题或取消就忽略它。')
         const ops=offer(job,text.split('\n').filter(s=>!s.startsWith('>')).join(' ').slice(-600),job.prior)
+        if(job.focus==='dsh-mind-workbench'&&job.offered.has('dsh-mind-workbench.add'))
+          hints.push('用户正在思维导图里对话。请求增加一项内容、一个节点或分支时，直接用 dsh-mind-workbench.add。没有指定父节点就省略 parent，本机会定位。不要先 inspect，不要新建另一张图。收到确认卡时提醒用户点「添加分支」，不要说已经保存。')
+        if(job.offered.has('dsh-mind-workbench.remove'))
+          hints.push('要在原导图删分支、去掉框选区域或这一半时，用 dsh-mind-workbench.remove 一次。用户指向选区时传 {}，由本机确定节点，不要看图猜名字。只提醒核对卡片并确认删除，不要说已删除，不要重建导图。')
+        if(job.offered.has('dsh-feedback-inbox.capture')||job.offered.has('dsh-feedback-inbox.status')||job.offered.has('dsh-feedback-inbox.counts'))
+          hints.push('反馈箱支持同轮多次调用。新增多条反馈时每条分别调用一次 capture，保留各自原话。修改“这几条”的状态只调用一次 status，scope 填列表，不传 from，不按标题逐条猜。可先查数量再改状态，查数量本身不会改状态。找不到操作先 search。全部准备完再让用户在卡片上确认。')
+        if(job.imageCount)hints.push('本条消息有 '+job.imageCount+' 张本机图片。明确要求插入新稿时只调用一次 dsh-qingfa.create，images 填 true，带图新稿默认 article，短帖用 idea。给已有稿件补图片用 dsh-qingfa.attach。原图由本机插入，正文不要写图片占位、路径、链接或编码。只作参考时勿插入。')
         hints.push('本轮候选，按意图选用。没有匹配项可用 search。'+JSON.stringify(ops))
         const fence=String.fromCharCode(96).repeat(3)
         if(/【[^】\n]{1,100}选文\s*\d+】/.test(text))hints.push('用户要求改选文时按原编号 N 输出围栏，首行 '+fence+'dsh-edit N，接着是替换全文，末行 '+fence+'。不要追问编号。')

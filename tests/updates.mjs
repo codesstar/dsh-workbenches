@@ -5,7 +5,7 @@ export async function check(t){
   const {tap,l,resize}=await normal(t,'.dshWbWorkbenchHome')
   if(!await l('.bwDirectory').isVisible())await tap('.dshWbWorkbenchHome')
   await l('.bwDirectory').waitFor()
-  assert.equal(await l('.bwRow .bwUse.open').count(),4)
+  assert.equal(await l('.bwRow .bwUse.open').count(),5)
   const ui=l('dialog.wbUpd[open]')
   p.setDefaultTimeout(8500)
   for(const width of [1340,428]){

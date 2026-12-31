@@ -34,7 +34,8 @@ export async function check(t){
     if(!i)await tap('[data-duo="local:'+id+'"] .bwUse')
     else{
       await tap('.tsTitle')
-      await tap('.tsTab[data-target="local:'+id+'"]')
+      if(!await l('.tsTab[data-target="local:'+id+'"]').count())await tap('.tsMore')
+      await tap(':is(.tsTab,.tsOption)[data-target="local:'+id+'"]')
     }
     await l(work+':visible').first().waitFor()
     if(ready)await p.frameLocator(work).locator(ready).first().waitFor()

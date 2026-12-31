@@ -12,7 +12,8 @@ export async function check(t){
    const n=i%4
    if(i){
      await tap('.tsTitle')
-     await tap('.tsTab[data-target="'+names[n]+'"]')
+     if(!await l('.tsTab[data-target="'+names[n]+'"]').count())await tap('.tsMore')
+     await tap(':is(.tsTab,.tsOption)[data-target="'+names[n]+'"]')
    }
    await l(docs[n]+':visible').first().waitFor()
    await wait(600)

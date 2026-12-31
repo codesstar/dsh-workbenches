@@ -18068,6 +18068,9 @@ function desktopPatchEntries(mode, metadata, options) {
   const insertRows = mode === "safe" ? [DESKTOP_CLIENT_UI_ROW] : [DESKTOP_CLIENT_UI_ROW, ...declaredHostPluginRows(metadata), ...desktopNormalRows()];
   return [
     ...DESKTOP_PRODUCT_PATCH_BASE_ENTRIES,
+    // Preview's two chat pickers share DSH's on-demand, in-memory search.
+    // No agent search bundle, extra tools or persistent transcript index.
+    ...(!productionLayout && mode === "desktop" ? [{ id: "session-query-sqlite", config: { openAt: "first-search", path: ":memory:" } }] : []),
     { insert: insertRows },
     ...options?.skipBlockingHmr === true ? [PREVIEW_HMR_DISABLE_ENTRY] : []
   ];

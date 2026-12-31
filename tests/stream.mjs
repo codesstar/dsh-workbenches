@@ -20,17 +20,20 @@ export async function provider(responseFor){
   const loc={output_index:0,item_id:mid,content_index:0}
   send('response.created',{response})
   send('response.in_progress',{response})
-  if(words?.tool){
-    const command={id:'fc_'+id,type:'function_call',status:'in_progress',call_id:'call_'+id,name:words.tool,arguments:''}
-    const args=JSON.stringify(words.args)
-    send('response.output_item.added',{output_index:0,item:command})
-    await wait(words.delay||240)
-    send('response.function_call_arguments.delta',{output_index:0,item_id:command.id,delta:args})
-    send('response.function_call_arguments.done',{output_index:0,item_id:command.id,arguments:args})
-    command.status='completed'
-    command.arguments=args
-    send('response.output_item.done',{output_index:0,item:command})
-    response.output=[command]
+  if(words?.tool||words?.tools){
+    for(const [output_index,call] of (words.tools||[words]).entries()){
+      const key=output_index?id+'_'+output_index:id
+      const command={id:'fc_'+key,type:'function_call',status:'in_progress',call_id:'call_'+key,name:call.tool,arguments:''}
+      const args=JSON.stringify(call.args)
+      send('response.output_item.added',{output_index,item:command})
+      await wait(call.delay||240)
+      send('response.function_call_arguments.delta',{output_index,item_id:command.id,delta:args})
+      send('response.function_call_arguments.done',{output_index,item_id:command.id,arguments:args})
+      command.status='completed'
+      command.arguments=args
+      send('response.output_item.done',{output_index,item:command})
+      response.output.push(command)
+    }
     response.status='completed'
     response.usage={input_tokens:15,output_tokens:12,total_tokens:27}
     send('response.completed',{response})

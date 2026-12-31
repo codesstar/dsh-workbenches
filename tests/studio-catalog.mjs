@@ -37,6 +37,6 @@ export async function check(t){
    console.log('PASS',id)
    await back()
  }
- assert.equal(await l('.bwRow .bwUse.open').count(),15)
+ assert.equal(await l('.bwRow .bwUse.open').count(),16)
  await snap('全部已安装')
 }

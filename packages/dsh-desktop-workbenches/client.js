@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory: (require) => {
     const React = require('react')
     const { Service } = require('@deepseek-ai/cordis')
-    const { Switch, Toast, Modal } = require('@deepseek-ai/dsh-client-ui-primitives/client')
+    const { Switch, Toast, Tooltip, Modal } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
     const INSTALL_NS = 'dsh-desktop-workbenches.install'
     const installCopy = {
@@ -1106,6 +1106,7 @@ Start by asking for the first piece of information still missing.`,
         set(data)
       }
       function change(fields){
+        if(fields.state!=null)fields={...fields,lastStatus:undefined}
         commit({...db,items:items.map(i=>i.id===issue.id?{...i,...fields}:i)})
         if(fields.state!=null&&filter!==-1)tab(-1)
       }
@@ -1249,7 +1250,6 @@ Start by asking for the first piece of information still missing.`,
           if(service.state.active!==fbId)await service.open(fbId,sid)
           if(!valid()||service.state.active!==fbId)return
           service.inboxRoute={sid,filter:status,id}
-          service.visitFromGuide?.(sid,rpc)
           service.desks.glance(fbId,sid)
           service.publish()
         }catch{warn(t('failed'))}finally{working(false)}
@@ -1266,14 +1266,20 @@ Start by asking for the first piece of information still missing.`,
           !shown.length&&h('div',{className:'wbEmpty'},t(task.selected?'missing':data.items.length?'none':'empty'))),
         error&&h('div',{role:'alert'},error))
     }
-    function InboxAction({service,sid,origin,text,sample}){
-      const [error,warn]=React.useState(''),[editing,edit]=React.useState(false)
-      const [draft,change]=React.useState(()=>{
-        const found=text.match(/^(?:同事|用户|客户)?([\p{L}\d·]{1,12})(?:反馈说|反馈|说|提到)[，,:：\s]+([\s\S]+)$/u)
-        return {text:found?.[2]?.trim()||text,who:sample?'模拟用户':found?.[1]||'',title:''}
-      })
+    function feedbackDraft(text,sample){
+      const found=text.match(/^(?:同事|用户|客户)?([\p{L}\d·]{1,12})(?:反馈说|反馈|说|提到)[，,:：\s]+([\s\S]+)$/u)
+      return {text:found?.[2]?.trim()||text,who:sample?'模拟用户':found?.[1]||'',title:''}
+    }
+    function newFeedback(draft,origin){
       const line=Array.from(draft.text.trim().split('\n')[0]).slice(0,32).join('')
       const title=draft.title.trim()||line.replace(/[。！!，,]+$/,'')||line
+      const who=draft.who.trim()||'匿名'
+      return {id:crypto.randomUUID(),title,note:'',state:0,quotes:[{origin,who,source:'会话',text:draft.text.trim(),color:1,savedTitle:title}]}
+    }
+    const pristineFeedback=item=>item&&item.quotes.length===1&&!item.note&&!item.state&&item.title===item.quotes[0].savedTitle
+    function InboxAction({service,sid,origin,text,sample}){
+      const [error,warn]=React.useState(''),[editing,edit]=React.useState(false)
+      const [draft,change]=React.useState(()=>feedbackDraft(text,sample))
       const who=draft.who.trim()||'匿名'
       const [box,refresh]=React.useState(loadInbox)
       React.useEffect(()=>{
@@ -1283,18 +1289,17 @@ Start by asking for the first piece of information still missing.`,
       },[])
       const has=item=>item.quotes.some(a=>a.origin===origin)
       const entry=box.items.find(has)
-      const clean=item=>item&&item.quotes.length===1&&!item.note&&!item.state&&item.title===item.quotes[0].savedTitle
       function act(op){
         if(!duoAllows(service,sid,fbId)||service.currentSession()!==sid||service.desks.quiet[sid]||!workbenchPreference.getSnapshot())return
         const current=loadInbox(),found=current.items.find(has)
         try{
           warn('')
           if(op==='add'&&!found&&draft.text.trim()&&draft.text.length<=6000){
-            const saved={id:crypto.randomUUID(),title,note:'',state:0,quotes:[{origin,who,source:'会话',text:draft.text.trim(),color:1,savedTitle:title}]}
+            const saved=newFeedback(draft,origin)
             inboxSync({items:[saved,...current.items],selected:saved.id},true)
             edit(false)
             service.desks.link(fbId,sid);service.desks.save();service.publish()
-          }else if(op==='undo'&&clean(found)){
+          }else if(op==='undo'&&pristineFeedback(found)){
             const items=current.items.filter(i=>i.id!==found.id)
             inboxSync({items,selected:current.selected===found.id?items[0]?.id:current.selected})
           }else if(op==='view'&&found){
@@ -1309,7 +1314,7 @@ Start by asking for the first piece of information still missing.`,
       return h('section',{className:'smReceipt wrReceipt','data-status':entry?'saved':'ask','data-target':'feedback'},
         h('header',null,h(WorkbenchIcon,{entry:service.catalog.get(fbId),size:15}),h('span',null,entry?'已记到反馈箱':sample?'反馈箱 · 示例待确认':'反馈箱 · 待确认'),
           !entry&&h('button',{type:'button','data-inbox':'edit',onClick:()=>edit(!editing)},editing?'预览':'编辑'),
-          !entry&&btn('add','记到反馈箱'),clean(entry)&&btn('undo','撤销'),entry&&btn('view','查看')),
+          !entry&&btn('add','记到反馈箱'),pristineFeedback(entry)&&btn('undo','撤销'),entry&&btn('view','查看')),
         editing&&!entry?h('div',{className:'duoForm'},field('text','反馈内容','你遇到了什么问题？',6000),field('who','反馈人','选填，默认匿名',36),field('title','标题','选填，默认取原话第一行',100)):
           h('div',{className:'smCopy duoCopy'},h('small',null,quote?.who||who,' · ',entry?inboxStates[entry.state]:'待处理'),
             h('p',null,quote?.text||draft.text)),error&&h('aside',{role:'alert'},error))
@@ -1320,20 +1325,22 @@ Start by asking for the first piece of information still missing.`,
     function demoPrefs(){
       try{return JSON.parse(localStorage.getItem(demoMarketKey))||{}}catch{return {}}
     }
-    const duoStatus=id=>demoPrefs()[id]?.status||(planIds.includes(id)&&!starterApps.has(id)?'on':'none')
+    const duoStatus=(id,flags=demoPrefs())=>id===makerId?'on':flags[id]?.status||(planIds.includes(id)&&!starterApps.has(id)?'on':'none')
     const duoOn=id=>planIds.includes(id)&&duoStatus(id)==='on'
     const duoFav=id=>!!demoPrefs()[id]?.favorite
+    let marketChoiceRevision=0
     function saveMarketChoice(id,change){
       const settings=demoPrefs()
       settings[id]={...settings[id],...change}
       localStorage.setItem(demoMarketKey,JSON.stringify(settings))
+      marketChoiceRevision++
     }
     function duoCatalog(catalog){
-      const real=planIds.filter(id=>id!==makerId).map(id=>{
+      const real=planIds.map(id=>{
         if(studioCatalog.has(id)){
           const entry=studioCatalog.get(id)
           return {id,title:entry.title,category:entry.category,description:entry.description,author:entry.author,
-            version:entry.version,audience:entry.category,requirements:'记录保存在当前设备。卸载后重新安装会恢复记录。'}
+            version:entry.version,requirements:id===makerId?'内置工作台，作品保存在当前设备。':'记录保存在当前设备。卸载后重新安装会恢复记录。'}
         }
         const app=catalog.find(entry=>entry.id===id)
         if(app&&extensions.has(id))return {id,title:app.title,category:app.category,description:app.description,version:app.version,author:app.author,audience:id===mindId?'策划、学习与团队协作':'第三方体验',requirements:id===mindId?'在会话里提出主题即可新建导图。生成的图保存在本机，双击节点可编辑。':'数据仅存在本机，操作需确认。'}
@@ -1485,10 +1492,68 @@ function styleMap(tree){
       const refs=(marks||[]).map(m=>annotationPositions.get(m)).filter(p=>p?.desk===mindId&&p.sid===sid)
       if(refs.length){
         const clips=refs.map(p=>p.target.mapSelection)
-        if(!clips[0]||clips.some(c=>!c||c.doc!==clips[0].doc))return null
+        if(!clips[0]||clips.some(c=>!c||c.doc!==clips[0].doc||c.revision!==clips[0].revision))return null
         return {...clips[0],nodes:[...new Map(clips.flatMap(c=>c.nodes).map(n=>[n.uid,n])).values()]}
       }
       return scope===mindId?currentMind()?.snapshotNodes?.():null
+    }
+    function planNodeAddition(selection,data){
+      if(!selection)return ask('请在要修改的导图里展开对话，告诉我要加的分支名称。')
+      const {nodes,doc,cropped}=selection
+      const text=v=>typeof v==='string'?v.trim():''
+      const title=text(data.title),parent=text(data.parent)
+      if(!title||title.length>160||/[<>\u0000-\u001f]/.test(title))return ask('新分支叫什么？请给一个不超过 160 字的名称。')
+      const same=(a,b)=>a.replace(/\s+/g,'')===b.replace(/\s+/g,'')
+      const root=data.root===true||data.root==='true'
+      let matches
+      if(root)matches=nodes.filter(n=>!n.parent)
+      else if(parent){
+        matches=nodes.filter(n=>same(n.label,parent))
+        if(matches.length>1){
+          const active=matches.filter(n=>n.active)
+          if(active.length===1)matches=active
+        }
+      }else if(cropped){
+        const included=new Set(nodes.map(n=>n.uid))
+        matches=nodes.filter(n=>!included.has(n.parent?.uid))
+      }else{
+        matches=nodes.filter(n=>n.active)
+        if(!matches.length)matches=nodes.filter(n=>!n.parent)
+      }
+      if(matches.length!==1)return ask(matches.length?'有多个匹配的节点，请只选中要添加分支的父节点。':'没有找到对应的父节点，请选中它或说出完整名称。')
+      const node=matches[0]
+      if(nodes.some(n=>n.parent?.uid===node.uid&&same(n.label,title)))return {summary:'该位置已有同名分支，没有重复添加。'}
+      return {task:{kind:'addNode',doc,uid:crypto.randomUUID(),parentId:node.uid,ancestor:node.parent?.uid||null,
+        before:node.label,after:title},summary:'已在原图准备新增分支。请用户核对父节点后点「添加分支」，尚未写入。'}
+    }
+
+    function planNodeRemoval(selection,data,request){
+      if(!selection)return ask('请在原图框选要删除的分支，再告诉我去掉哪一块。')
+      const {doc,nodes,cropped,revision}=selection
+      const text=v=>typeof v==='string'?v.trim().replace(/\s+/g,''):''
+      const from=text(data.from),parent=text(data.parent)
+      // A model's guess at a caption cannot redirect a selected area. Only
+      // use a name when it was present in the user's own instructions.
+      const named=from&&text(request).includes(from)
+      let picked=cropped?nodes:nodes.filter(n=>n.active)
+      if(named){
+        let matches=nodes.filter(n=>text(n.label)===from&&(!parent||text(n.parent?.label)===parent))
+        if(matches.length>1&&!cropped){
+          const active=matches.filter(n=>n.active)
+          if(active.length===1)matches=active
+        }
+        if(matches.length!==1)return ask(matches.length?'有同名节点，请只框选要删除的那个分支。':'找不到指定节点，请在原图重新框选要删除的分支。')
+        picked=matches
+      }else if(!cropped&&from&&!picked.length){
+        return ask('请说出要删除的节点原名，或在原图框选要删除的部分。')
+      }
+      if(picked.length&&!picked.some(n=>n.parent))return ask('中心主题会保留，请选中要删除的分支。')
+      const ids=picked.filter(n=>n.parent).map(n=>n.uid)
+      if(!ids.length)return ask('没有选中可删除的分支。请框选要去掉的区域，或告诉我完整的节点名称。')
+      const plan=currentMind()?.previewRemoval(doc,revision,ids,cropped?nodes.map(n=>n.uid):null)
+      if(!plan)return ask('原图已切换或发生变化，请在原图重新框选要删除的部分。')
+      return {task:{kind:'removeNodes',...plan},
+        summary:'已准备删除预览，涉及 '+plan.branches.length+' 个分支、共 '+plan.total+' 个节点。提醒用户在卡片核对并点「确认删除」，尚未修改原图。'}
     }
     function planNodeRename(selection,data){
       if(!selection)return ask('请在要改的导图里打开对话，选中或框选目标节点后再说新名称。')
@@ -1513,18 +1578,21 @@ function styleMap(tree){
     }
     // Read only when the model invokes the document query. The ticket pins
     // the visible document, so a tab change cannot redirect a delayed reply.
+    async function savedQingfa(signal){
+      const db=await openDeskDB()
+      signal.throwIfAborted()
+      return new Promise((resolve,reject)=>{
+        const req=db.transaction('store').objectStore('store').get('session')
+        req.onsuccess=()=>resolve(req.result)
+        req.onerror=()=>reject(req.error)
+      })
+    }
     async function documentIndex(service,id,signal){
       if(id===mindId){
         const {documents,activeDocumentId}=await mapRequest(service,null,signal)
         return {last:activeDocumentId,rows:documents.map(d=>({id:d.id,title:d.name}))}
       }
-      const db=await openDeskDB()
-      signal.throwIfAborted()
-      const state=await new Promise((resolve,reject)=>{
-        const req=db.transaction('store').objectStore('store').get('session')
-        req.onsuccess=()=>resolve(req.result)
-        req.onerror=()=>reject(req.error)
-      })
+      const state=await savedQingfa(signal)
       const rows=(state?.docs||[]).sort((a,b)=>b.updated-a.updated).map(d=>({
         id:d.id,type:d.type,title:d.base.title.trim()||('未命名'+(d.type==='article'?'文章':'想法')),
         updated:!d.base.title.trim()&&Number.isFinite(d.updated)?d.updated:null
@@ -1582,11 +1650,13 @@ function styleMap(tree){
         task.rows.length>3&&h('button',{type:'button','aria-expanded':full,onClick:()=>more(!full)},t(full?'lessDoc':'moreDoc')),
         error&&h('div',{role:'alert'},t('missingDoc')))
     }
-    async function mindAction(service,action,data,signal,selection){
+    async function mindAction(service,action,data,signal,selection,request){
+      if(action==='remove')return planNodeRemoval(selection,data,request)
+      if(action==='add')return planNodeAddition(selection,data)
       if(action==='rename')return planNodeRename(selection,data)
       if(action!=='create')throw Error('未提供这项导图操作')
       const title=String(data.title||'').trim().slice(0,100)
-      if(!title)return ask('这张图要讲什么？可以直接给一个主题或一段材料。')
+      if(!title)return ask('这张图要讲什么？可以直接给一个主题或一段材料。','topic')
       const tree=makeMap(title,data.outline,data.layout,data.links)
       if(!tree.data.root.children.length)return ask('请根据刚才的主题整理具体分支后再创建导图。')
       signal.throwIfAborted()
@@ -1604,44 +1674,102 @@ function styleMap(tree){
       if(service.state.active!==mindId||service.currentSession()!==sid)return
       window.dispatchEvent(new CustomEvent(mindNotice,{detail:{list:out.documents,open:doc}}))
     }
-    function NodeRenameCard({service,sid,rpc,task}){
+    function NodeChangeCard({service,sid,rpc,task}){
       const t=useCardLabels(service)
       const [applied,mark]=React.useState(!!task.applied),[busy,setBusy]=React.useState(false),[error,warn]=React.useState('')
       const valid=()=>service.currentSession()===sid&&enabled(service,sid,mindId)&&duoAllows(service,sid,mindId)
-      const {doc,uid,before,after}=task
+      const {doc,uid,before,after}=task,adding=task.kind==='addNode'
+      const revision=React.useRef(task.revision)
       async function act(locate){
         if(busy||!valid())return
         setBusy(true);warn('')
         try{
           if(locate){
             await openMapDocument(service,sid,doc)
-            for(let i=0;i<80&&valid()&&(!currentMind()?.mindMap||currentMind()?.state.documentId!==doc);i++)await new Promise(done=>setTimeout(done,50))
-            if(!valid())return
-            if(!currentMind()?.locateNode(doc,uid))return warn(t('changed'))
-            service.desks.glance(mindId,sid)
+            // The editor may announce app_inited before rendering its first nodes.
+            const target=adding&&!applied?task.parentId:uid
+            for(let i=0;i<80&&valid();i++){
+              const api=currentMind()
+              if(api?.state.documentId===doc&&api.mindMap){
+                if(api.locateNode(doc,target)){
+                  service.desks.glance(mindId,sid)
+                  return
+                }
+                if(api.mindMap.renderer.root?.group?.node?.isConnected)break
+              }
+              await new Promise(done=>setTimeout(done,50))
+            }
+            if(valid())warn(t('changed'))
             return
           }
           const api=currentMind()
           if(!api||api.state.documentId!==doc)return warn(t('otherMap'))
-          const status=await api.renameNode(doc,uid,applied?after:before,applied?before:after,rpc,applied)
-          if(status!=='saved')return warn(t(status))
-          rememberTalk(service,sid,rpc,{...task,applied:!applied})
+          if(adding){
+            const result=await api.changeBranch({...task,revision:revision.current},applied)
+            if(result.status!=='saved')return warn(t(result.status))
+            revision.current=result.revision
+          }else{
+            const status=await api.renameNode(doc,uid,applied?after:before,applied?before:after,rpc,applied)
+            if(status!=='saved')return warn(t(status))
+          }
+          rememberTalk(service,sid,rpc,{...task,applied:!applied,revision:revision.current})
           mark(!applied)
           if(!service.disposed&&enabled(service,sid,mindId)){
             service.desks.link(mindId,sid);service.publish()
           }
         }catch{warn(t(locate?'gone':'unsaved'))}finally{setBusy(false)}
       }
-      return h('section',{className:'vaSuggestion wbRename','data-node-change':applied?'saved':'preview','aria-busy':busy},
-        h('div',{className:'vaMeta'},h(WorkbenchIcon,{entry:service.catalog.get(mindId),size:16}),h('span',null,t('nodeTitle')),
+      const verb=adding?'add':'replace'
+      const hint=adding?(task.ancestor?'childHint':'rootHint'):task.children?'keepChildren':'single'
+      return h('section',{className:'vaSuggestion wbRename','data-node-action':task.kind,'data-node-change':applied?'saved':'preview','aria-busy':busy},
+        h('div',{className:'vaMeta'},h(WorkbenchIcon,{entry:service.catalog.get(mindId),size:16}),h('span',null,t(adding?(applied?'branchSaved':'branchTitle'):'nodeTitle')),
           h('button',{type:'button','data-map':'locate',disabled:busy,onClick:()=>act(true)},t('locate'),areaGlyph('M7 6H18V17 M18 6L6 18',13))),
-        h('div',{className:'wbChange'},h('span',null,before),areaGlyph('M4 12H20M14 6L20 12L14 18',16),h('strong',null,after)),
+        h('div',{className:'wbChange'},h('span',null,before),areaGlyph(adding?'M4 4v9q0 3 3 3h12m-5-5 5 5-5 5':'M4 12H20M14 6L20 12L14 18',16),h('strong',null,after)),
         h('div',{className:'vaFooter'},
-          h('div',{className:'vaState',role:'status'},error||(busy?t('working'):applied?t('changedOk'):task.children?t('keepChildren'):t('single'))),
-          h('button',{type:'button',className:applied?'':'vaPrimary','data-map':applied?'undo':'replace',disabled:busy,onClick:()=>act(false)},
-            applied&&fbSvg('undo',14),t(applied?'undo':'replace'))))
+          h('div',{className:'vaState',role:'status'},error||t(busy?'working':applied?'changedOk':hint)),
+          h('button',{type:'button',className:applied?'':'vaPrimary','data-map':applied?'undo':verb,disabled:busy,onClick:()=>act(false)},
+            applied&&fbSvg('undo',14),t(applied?'undo':verb))))
     }
-    function MapReceipt({service,sid,task}){
+    function RemovalCard({service,sid,rpc,task}){
+      const t=useCardLabels(service)
+      const [phase,setPhase]=React.useState(task.phase||'preview')
+      const [busy,lock]=React.useState(false),[error,warn]=React.useState('')
+      const saved=phase==='saved',preview=phase==='preview'
+      const valid=()=>service.currentSession()===sid&&enabled(service,sid,mindId)&&duoAllows(service,sid,mindId)
+      function finish(next){
+        rememberTalk(service,sid,rpc,{...task,phase:next})
+        setPhase(next)
+      }
+      async function apply(){
+        if(busy||!valid()||(!preview&&!saved))return
+        const api=currentMind()
+        if(!api||api.state.documentId!==task.doc)return warn(t('removalMap'))
+        lock(true);warn('')
+        try{
+          const status=await api.changeRemoval(task,rpc,saved)
+          if(status!=='saved')return warn(t(status))
+          finish(saved?'restored':'saved')
+          if(!service.disposed&&enabled(service,sid,mindId)){
+            service.desks.link(mindId,sid);service.publish()
+          }
+        }catch{warn(t('unsaved'))}finally{lock(false)}
+      }
+      const heading=t(preview?'removeTitle':saved?'removedTitle':phase==='restored'?'restoredTitle':'cancelledTitle')
+      const count=n=>t('nodeCount').replace('%d',n)
+      return h('section',{className:'vaSuggestion wbRename wbRemoval','data-node-action':task.kind,'data-node-change':phase,'aria-busy':busy},
+        h('div',{className:'vaMeta'},h(WorkbenchIcon,{entry:service.catalog.get(mindId),size:16}),
+          h('span',null,heading),h('span',null,count(task.total))),
+        (saved||preview)&&h('ul',null,task.branches.map(b=>h('li',{key:b.uid},
+          h('span',null,h('span',null,b.parent+' / '),b.label),h('small',null,count(b.count))))),
+        preview&&task.outside>0&&h('div',{className:'wbOutside'},t('outsideNodes').replace('%d',task.outside)),
+        preview&&task.links>0&&h('div',{className:'wbOutside'},t('linkedNodes').replace('%d',task.links)),
+        (preview||saved)&&h('div',{className:'vaFooter'},
+          h('div',{className:'vaState',role:'status'},error||t(busy?'working':saved?'removalSaved':'removeHint')),
+          preview&&h('button',{type:'button','data-map':'cancel',disabled:busy,onClick:()=>{if(valid())finish('cancelled')}},t('cancelQuestion')),
+          h('button',{type:'button','data-map':saved?'undo':'remove',disabled:busy,onClick:apply},
+            saved&&fbSvg('undo',14),t(saved?'undo':'confirmRemove'))))
+    }
+    function MapReceipt({service,sid,task,rpc}){
       const [full,expand]=React.useState(false)
       const [error,warn]=React.useState(''),[copied,tick]=React.useState(false),[busy,setBusy]=React.useState(false)
       const open=async()=>{
@@ -1658,7 +1786,7 @@ function styleMap(tree){
         catch{warn('复制失败，请在导图中导出。')}
       }
       const items=task.branches.length<=6?task.branches:task.branches.slice(0,5).concat('另 '+(task.branches.length-5)+' 个分支')
-      return h('section',{className:'vaSuggestion mapReceipt','data-map-doc':task.doc},
+      return h('section',{className:'vaSuggestion mapReceipt','data-map-doc':task.doc,'data-card-turn':rpc},
         h('div',{className:'vaMeta'},h(WorkbenchIcon,{entry:service.catalog.get(mindId),size:16}),h('span',null,'思维导图 · 已存至本机'),task.nodes+' 个节点'+(task.edges?' · '+task.edges+' 条关联':'')),
         full?h('div',{className:'mapOutline'},task.outline):h('button',{className:'mapThumb',onClick:open,disabled:busy,title:'打开这张导图'},
           h('strong',null,task.title),h('span',{className:'mapTwigs'},items.map((name,i)=>h('span',{key:i,title:name},name)))),
@@ -1791,8 +1919,107 @@ function styleMap(tree){
     }
     const liveSheet=id=>studioRead().projects.find(p=>p.id===id)?.live||starterApps.get(id)?.spec
     const studioCatalog=new Map(),starterApps=new Map(),studioClients=new Map(),studioViews=new Map()
+    // This pointer is local navigation state. Never change a document's revision
+    // just because the author opened it, or use a workbench's live data session.
+    const lastDesignKey='dsh.studio.lastDesign.v1'
+    // Keep only unfinished maker conversations on disk. Scroll positions,
+    // unsubmitted row forms and installed data never enter the model context.
+    const studioInputKey=id=>'dsh.studio.input.v1/'+id
+    function savedStudioView(key){
+      if(studioViews.has(key))return studioViews.get(key)
+      if(!key.startsWith(makerId+'/'))return
+      try{return JSON.parse(localStorage.getItem(studioInputKey(key))||'null')||undefined}catch{}
+    }
+    function saveStudioView(key,view){
+      if(view)studioViews.set(key,view)
+      else studioViews.delete(key)
+      if(!key.startsWith(makerId+'/'))return
+      try{
+        if(!view||!(view.idea||view.requestText||view.turns?.length||view.input?.name||view.input?.noun||
+          view.modelChoice)){
+          localStorage.removeItem(studioInputKey(key))
+          return
+        }
+        const {mode,idea,requestText,turns,prior,options,folder,input,modelChoice}=view
+        localStorage.setItem(studioInputKey(key),JSON.stringify({mode,idea,requestText,turns,prior,options,folder,input,modelChoice}))
+      }catch{/* Still available in the current window. */}
+    }
+    function rememberDesign(service,id){
+      service.studioChoice=id
+      if(id)try{localStorage.setItem(lastDesignKey,id)}catch{}
+    }
+    // The design is independent of the current chat. A workspace change creates
+    // an ordinary DSH conversation, never moves or renames an existing one.
+    const studioImports=new Map()
+    async function ensureStudioChat(service,p,choice){
+      const ds=service.desks
+      const exists=ds.listed(p.author)
+      if(exists&&p.shared)return p.author
+      // A legacy placeholder may already contain messages or unsent input.
+      // Never inject a transcript into that conversation or displace its draft.
+      if(exists&&(!service.ctx.sessions.list.getSnapshot().byId[p.author]?.blank||ds.draft(p.author)))return p.author
+      if(studioImports.has(p.id))return studioImports.get(p.id)
+      const promise=(async()=>{
+        const old=savedStudioView(makerId+'/'+p.id)
+        const workspace=service.visibleWorkspaces(makerId).find(w=>w.workspaceId===p.folder)||service.defaultWorkspace(makerId)
+        if(!workspace)throw Error('请选择制作会话的工作区。')
+        const chat=[...p.chat||[],...old?.turns||[]]
+        const result=await capApi(service,'studio-session',{workspaceId:workspace.workspaceId,title:p.spec.name,
+          chat,choice:choice||old?.modelChoice})
+        const sid=result.sessionId
+        if(!sid)throw Error(result.error)
+        const db=studioRead(),project=db.projects.find(x=>x.id===p.id)
+        if(!project||project.author!==p.author)throw Error('制作会话已经切换。')
+        project.author=sid
+        project.folder=workspace.workspaceId
+        project.shared=true
+        studioSave(db)
+        ds.link(makerId,sid)
+        return sid
+      })()
+      studioImports.set(p.id,promise)
+      try{return await promise}finally{studioImports.delete(p.id)}
+    }
+    async function revealStudioChat(service,pid,sid,active){
+      const ds=service.desks
+      if(active()&&!ds.listed(sid))await service.ctx.sessions.refresh()
+      if(!active())return
+      if(!ds.listed(sid))throw Error('会话尚未就绪，请重新打开工坊。')
+      ds.visit(makerId,sid)
+      if(sid!==service.currentSession()){
+        service.suppressSelection=true
+        try{service.showSession(sid);service.ctx.layout.selectPanel(null)}
+        finally{service.suppressSelection=false}
+      }
+      ds.toggle(makerId,true)
+      const viewKey=makerId+'/'+pid,view=savedStudioView(viewKey)
+      if(view?.requestText&&studioRead().projects.find(x=>x.id===pid)?.author===sid){
+        await service.ctx.sessions.using(sid,{source:'workspaceOperation'},ref=>{
+          if(!active()||ds.draft(sid)||sid!==service.currentSession())return
+          if(service.ctx.get('conversation').input.requestDraftInitialization(ref.binding,
+             {prompt:view.requestText,whenDraftExists:'append'})==='applied'){
+            saveStudioView(viewKey,{...view,requestText:'',turns:[]})
+          }
+        })
+      }
+    }
+    function workshopProject(service,sid){
+      const designs=studioRead().projects.filter(p=>personal(p.id)&&p.spec)
+      const forSession=s=>s&&designs.find(p=>p.author===s)
+      const linked=forSession(sid)
+      if(linked)return linked.id
+      const pending=savedStudioView(makerId+'/')
+      if(!service.studioChoice&&(pending?.input?.name||pending?.input?.noun||pending?.idea||pending?.turns?.length))return ''
+      let saved=service.studioChoice
+      if(!saved)try{saved=localStorage.getItem(lastDesignKey)}catch{}
+      // Profiles upgraded from the hidden workshop already have author links.
+      const last=designs.find(p=>p.id===saved)||forSession(service.desks.last[makerId])||
+        forSession(service.state.recentSessions[makerId])||designs.at(-1)
+      return last?.id||''
+    }
     const artPath='M4 4h16v16H4zM4 10h16M10 10v10'
-    const ownApp=project=>({id:project.id.slice(6),title:project.live.name,category:'我的作品',author:'本机制作',version:'1.0.0',
+    const ownApp=project=>({id:project.id.slice(6),title:project.live.name,category:'我的工作台',author:'本机制作',version:'1.0.0',
+      authoredIcon:validIcon(project.liveIcon),
       art:{color:project.live.color,path:artPath},description:project.live.subtitle||'在本机记录和管理'+project.live.noun})
     let studioSource=''
     function studioRegister(service,app){
@@ -1818,20 +2045,74 @@ function styleMap(tree){
       }
       for(const item of studioRead().projects)if(personal(item.id)&&item.live)studioRegister(service,ownApp(item))
     }
+    const studioNS='dsh-desktop-workbenches.studio'
+    const studioLabels={
+      zh:{assistant:'制作助手',maximize:'放大对话',restore:'还原大小',select:'选择模型',model:'模型',effort:'推理等级',
+        unavailable:'重新选择模型',unselected:'选择模型',loading:'正在加载模型…',inherit:'跟随 DSH 默认模型',automatic:'模型默认',
+        empty:'暂无可用模型，请在「设置 → 模型」中添加。',failed:'未能读取模型，请重试。',partial:'部分模型暂时无法加载。',retry:'重新加载',
+        scope:'仅用于当前工作台',trial:'试填一条',prompt:'说说想改哪里，或让我试填一条…',choose:'请选择可用的模型后再发送。',
+        mine:'我的工作台',newDesk:'新建工作台',changeIcon:'更换图标',changeName:'修改工作台名称',designer:'调整字段和布局',more:'更多操作',
+        tryFull:'全屏试用',returnHome:'返回工作台',guide:'使用说明',undo:'撤销上次设计',open:'打开',update:'更新',install:'安装',
+        rowActions:'操作',installed:'已安装',saved:'已自动保存',waiting:'有修改待更新',separate:'试填内容与正式记录分开保存。',
+        iconHint:'先保存在草稿中，安装或更新后生效。',iconReplace:'同时替换这台设备上单独设置的图标',
+        stale:'内容已在别处更改，请重新打开后再试。',pictureFailed:'未能保存图标，请检查本机存储空间。',
+        changeView:'切换视图',searchEntries:'搜索',allRows:'全部',finished:'已完成',unfinished:'待跟进',renameHint:'回车保存，Esc 取消',
+        placeholderName:'请填写工作台名称。',draftOnly:'草稿',showDetails:'查看保存状态',openLive:'打开已安装的工作台',
+        dockHint:'拖动移动，双击恢复默认位置',setupHint:'点击名称改名，点击左侧图标更换图标。',savedEdit:'修改已保存',
+        examples:'试一试',addField:'添加字段',extend:'我还想记录…',fullDraft:'输入内容太长，请先精简一下。',
+        previous:'返回上一级',search:'搜索模型',notFound:'没有匹配的模型',glance:'和制作助手聊聊'},
+      en:{assistant:'Studio assistant',maximize:'Enlarge chat',restore:'Restore size',select:'Choose model',model:'Model',effort:'Reasoning effort',
+        unavailable:'Choose another model',unselected:'Choose model',loading:'Loading models…',inherit:'Use DSH default',automatic:'Model default',
+        empty:'No models available. Add one in Settings → Models.',failed:'Could not load models. Try again.',partial:'Some models could not load.',retry:'Reload',
+        scope:'Only for this workbench',trial:'Try an entry',prompt:'Describe a change or try an entry…',choose:'Choose an available model before sending.',
+        mine:'My workbenches',newDesk:'New workbench',changeIcon:'Change icon',changeName:'Rename workbench',designer:'Edit fields and layout',more:'More actions',
+        tryFull:'Try full screen',returnHome:'Back to workbenches',guide:'Help',undo:'Undo design change',open:'Open',update:'Update',install:'Install',
+        rowActions:'Actions',installed:'Installed',saved:'Saved automatically',waiting:'Changes pending update',separate:'Test entries are saved separately from live records.',
+        iconHint:'Saved to this draft. Install or update to apply.',iconReplace:'Also replace the custom icon set on this device',
+        stale:'Changes detected elsewhere. Reopen this workbench.',pictureFailed:'Could not save the icon. Check available storage.',
+        changeView:'Switch view',searchEntries:'Search',allRows:'All ',finished:'Completed',unfinished:'Pending',renameHint:'Enter to save, Esc to cancel',
+        placeholderName:'Enter a workbench name.',draftOnly:'Draft',showDetails:'Show save status',openLive:'Open installed workbench',
+        dockHint:'Drag to move, double-click to reset',setupHint:'Select the name to rename, or its icon to change it.',savedEdit:'Changes saved',
+        examples:'Try it',addField:'Add a field',extend:'I also want to track…',fullDraft:'Shorten your draft first.',
+        previous:'Back to previous menu',search:'Search models',notFound:'No matching models',glance:'Chat with the studio assistant'}
+    }
+    // Mirror only the host presentation tokens into the sandbox, never its DOM or session.
+    function studioAppearance(service,node){
+      const style=getComputedStyle(node),colors={}
+      for(const token of ['bg-base','bg-layer-1','bg-layer-2','label-primary','label-secondary','label-tertiary',
+        'label-caption','border-l2','interactive-bg-hover','state-business-primary','state-business-tertiary']){
+        const key='--dsw-alias-'+token
+        colors[key]=style.getPropertyValue(key)
+      }
+      const labels={}
+      for(const [ns,keys] of [[floatNS,floatLabels.zh],[studioNS,studioLabels.zh]]){
+        const t=service.ctx.locale.bind(ns)
+        for(const key of Object.keys(keys))labels[key]=t(key)
+      }
+      return {colors,labels,font:style.fontFamily,paths:{dock:dockGlyph,undock:floatGlyph,maximize:fullGlyph}}
+    }
     // Save the draft independently of installed rows. Compare revisions before
     // every write, including a response arriving after a navigation.
     function StudioPanel({id,service,entry,layout}){
       const maker=id===makerId
+      const [editingIcon,setEditingIcon]=React.useState(null)
       const frame=React.useRef(null),dispose=React.useRef(null)
-      const present=layout.visible&&layout.ready&&(!maker||!layout.temporary)
-      React.useLayoutEffect(()=>()=>{dispose.current?.();dispose.current=null},[present,id])
+      // The initial design conversation needs no empty native session.
+      // nameStory links one only after a first draft has been saved.
+      const present=layout.visible&&(maker?!layout.temporary:layout.ready)
+      const entryKey=maker?service.studioEntry||0:0
+      React.useLayoutEffect(()=>()=>{dispose.current?.();dispose.current=null},[present,id,entryKey])
       if(!present)return null
       const load=()=>{
         if(!frame.current||!studioHere(service,id))return
         dispose.current?.()
         const {port1:port,port2}=new MessageChannel()
-        let live=true,controller=null,offer=null
-        let selection=maker?service.studioChoice||'':id
+        let live=true,controller=null,probe=null,offer=null
+        const appearance=maker&&new MutationObserver(()=>{
+          if(live&&frame.current)post({type:'appearance',...studioAppearance(service,frame.current)})
+        })
+        let selection=maker?service.studioChoice??workshopProject(service,service.currentSession()):id
+        if(maker)rememberDesign(service,selection)
         const viewKey=()=>maker?makerId+'/'+selection:id
         const active=()=>live&&!service.disposed&&studioHere(service,id)&&!service.marketOpen&&duoOn(id)
         const post=payload=>{if(live)port.postMessage(payload)}
@@ -1839,11 +2120,17 @@ function styleMap(tree){
         const folders=()=>service.ctx.workspaces.list.getSnapshot().items.filter(w=>service.workspaceVisible(w.workspaceId,makerId))
         const state=()=>{
           const db=studioRead(),p=db.projects.find(p=>p.id===selection)
-          const projects=maker?db.projects.filter(x=>personal(x.id)).map(x=>({id:x.id,name:x.spec.name,live:!!x.live&&duoOn(x.id)})):[]
-          const project=maker?p&&{...p,rows:undefined,total:p.rows?.length||0}:{
+          const workspaces=maker?folders().map(w=>({id:w.workspaceId,name:projectTitle(w)})):[]
+          const currentFolder=service.workspaceFor(service.currentSession())?.workspaceId
+          const projects=maker?db.projects.filter(x=>personal(x.id)&&x.spec).map(x=>({id:x.id,name:x.spec.name,layout:x.spec.layout,
+            tile:studioTile(x),edited:x.edited||0,turns:x.chat?.length||0,
+            dirty:!!x.live&&(Object.hasOwn(x,'draftIcon')||JSON.stringify(x.live)!==JSON.stringify(x.spec)),
+            folder:workspaces.find(w=>w.id===x.folder)?.name,live:!!x.live&&duoOn(x.id)})):[]
+          const project=maker?p&&{...p,rows:undefined,draftIcon:undefined,liveIcon:undefined,total:p.rows?.length||0,
+            iconDirty:Object.hasOwn(p,'draftIcon'),localIcon:!!readLocalIcon(p)}:{
             id,name:entry.title,spec:p?.live||starterApps.get(id)?.spec,rows:p?.rows||[],own:personal(id),total:p?.rows?.length||0}
-          return {rev:db.rev,projects,project,view:studioViews.get(viewKey()),role:maker?'make':'use',right:localStorage.getItem('dsh.studio.right')==='1',
-            folders:maker?folders().map(w=>({id:w.workspaceId,name:projectTitle(w)})):[],
+          return {rev:db.rev,projects,project,view:savedStudioView(viewKey()),role:maker?'make':'use',
+            folders:workspaces,defaultFolder:workspaces.find(w=>w.id===currentFolder)?.id||workspaces[0]?.id,
             recipes:maker?[...starterApps.values()].map(x=>x.spec):[]}
         }
         const cancel=()=>{
@@ -1852,10 +2139,12 @@ function styleMap(tree){
           post({type:'stopped'})
         }
         const cleanup=()=>{
-          live=false;controller?.abort();cancel()
+          live=false;controller?.abort();probe?.abort();cancel()
+          if(maker)setEditingIcon(null)
+          if(maker)appearance.disconnect()
           if(studioClients.get(id)===request)studioClients.delete(id)
           port.close()
-          document.body.classList.remove('studioModal')
+          document.body.classList.remove('studioModal','studioPreview')
           stop?.()
         }
         const request=(sid,plan,signal,question)=>{
@@ -1870,44 +2159,46 @@ function styleMap(tree){
             post({type:'operate',plan,question,ticket,sid})
           })
         }
+        if(maker)request.refresh=pid=>{
+          if(active()&&selection===pid)post({type:'sync',state:state()})
+        }
         studioClients.set(id,request)
         const stop=service.ctx.sessions.list.subscribe(()=>{if(offer&&(!active()||offer.sid!==service.currentSession()))cancel()})
         dispose.current=cleanup
-        async function nameStory(p){
+        async function nameStory(p,choice){
           if(!active()||!p)return
-          const ds=service.desks
-          let sid=p.author
-          if(!ds.listed(sid)){
-            sid=service.currentSession()
-            const used=studioRead().projects.some(x=>x.author===sid)
-            if(!sid||used||!service.ctx.sessions.list.getSnapshot().byId[sid]?.blank||ds.draft(sid)||service.workspaceFor(sid)?.workspaceId!==p.folder){
-              sid=await service.newSession(p.folder)
-            }
-            if(!active()||!sid)return
-            const db=studioRead(),found=db.projects.find(x=>x.id===p.id)
-            if(!found)return
-            found.author=sid;studioSave(db)
-            try{await service.ctx.sessions.using(sid,{source:'workspaceOperation'},ref=>ref.binding.session.rename('制作 · '+p.spec.name))}catch{}
-          }else if(service.currentSession()!==sid)await service.open(makerId,sid)
-          ds.toggle(makerId,false,true)
+          const here=()=>active()&&selection===p.id&&service.studioChoice===p.id
+          const ds=service.desks,last=ds.studioLast[p.id]
+          const sid=p.shared&&ds.listed(p.author)&&ds.listed(last)?last:await ensureStudioChat(service,p,choice)
+          await revealStudioChat(service,p.id,sid,here)
         }
         async function handle(m){
-          if(!active())return
+          // A final input event can be queued just before the directory
+          // covers the editor. Only cache the view for this live frame.
           if(m.type==='position'){
-            if(m.id===selection)studioViews.set(viewKey(),m.view)
+            if(live&&!service.disposed&&m.id===selection)saveStudioView(viewKey(),m.view)
             return
           }
+          if(!active())return
           if(m.type==='modal'){document.body.classList.toggle('studioModal',!!m.open);return}
+          if(maker&&m.type==='glance'){service.desks.glance(makerId,service.currentSession());return}
+          if(maker&&m.type==='preview'){document.body.classList.toggle('studioPreview',!!m.full);return}
           if(m.type==='directory'){service.showMarket();return}
-          if(m.type==='right'&&maker){localStorage.setItem('dsh.studio.right',m.value?'1':'0');return}
-          if(m.type==='abort'){controller?.abort();return}
-          if(maker&&(m.type==='design'||m.type==='probe')){
-            const job=controller=new AbortController()
-            const current=m.type==='design'&&selection?state().project?.spec:null
+          if(m.type==='abort'){controller?.abort();controller=null;return}
+          if(maker&&!selection&&(m.type==='design'||m.type==='probe')){
+            const lookup=m.type==='probe',job=new AbortController()
+            if(lookup){probe?.abort();probe=job}
+            else controller=job
+            const prior=lookup?null:m.prior
+            const subject=selection
             try{
-              const data=await capApi(service,'studio-design',{probe:m.type==='probe',request:m.text,current},job.signal)
-              if(active()&&controller===job)answer(m.key,data)
-            }finally{if(controller===job)controller=null}
+              const data=await capApi(service,'studio-design',{probe:lookup,catalog:lookup&&m.catalog===true,
+                choice:m.choice,expected:m.expected,request:m.text,prior},job.signal)
+              if(!job.signal.aborted&&selection===subject&&(lookup||active()))answer(m.key,data)
+            }finally{
+              if(controller===job)controller=null
+              if(probe===job)probe=null
+            }
             return
           }
           const db=studioRead()
@@ -1924,33 +2215,70 @@ function styleMap(tree){
             task.finish(String(m.text||'已取消').slice(0,1250))
             return answer(m.key,state())
           }
-          if(m.type==='resume'&&!maker&&personal(id)){service.studioChoice=id;await service.open(makerId);return}
+          if(m.type==='resume'&&!maker&&personal(id)){await service.open(makerId,undefined,{design:id});return}
           if(m.type==='choose'&&maker){
             const doc=db.projects.find(p=>p.id===m.id)
             if(m.id&&(!doc||!personal(doc.id)))return
-            selection=service.studioChoice=doc?.id||''
-            if(!doc)studioViews.delete(viewKey())
+            selection=doc?.id||''
+            rememberDesign(service,selection)
+            if(!doc&&m.reset)saveStudioView(viewKey(),null)
             if(doc)await nameStory(doc)
+            else service.publish()
             return answer(m.key,state())
           }
           if(m.rev!==db.rev)throw Error('内容已在别处更改，请重新打开后再试。')
+          if(m.type==='studio-icon'&&maker&&target?.spec&&personal(target.id)){
+            // Keep icon bytes out of design history, model requests and the installed
+            // definition. Only this host-owned picker can write a draft icon.
+            const t=service.ctx.locale.bind(studioNS)
+            const subject=target.id
+            setEditingIcon({
+              item:{id:subject,title:target.spec.name,studioBase:planIcon(target.spec.color,artPath)},
+              title:t('changeIcon'),hint:t('iconHint'),choice:studioChoiceIcon(target),
+              save(choice){
+                const latest=studioRead()
+                const project=latest.projects.find(p=>p.id===subject)
+                if(!active()||selection!==subject||!project||latest.rev!==m.rev)throw Error(t('stale'))
+                if(JSON.stringify(validIcon(project.liveIcon))===JSON.stringify(choice))delete project.draftIcon
+                else project.draftIcon=choice
+                project.edited=Date.now()
+                try{studioSave(latest)}catch{throw Error(t('pictureFailed'))}
+                post({type:'studio-icon',id:subject,state:state()})
+              },
+              close(){setEditingIcon(null);if(active()&&selection===subject)post({type:'icon-closed'})}
+            })
+            return
+          }
           if(m.type==='save'&&maker){
             const next=m.project
             const isNew=!selection
             if(isNew){
               const slot=Array.from({length:24},(_,i)=>'local:studio-live-'+(i+1)).find(k=>!db.projects.some(x=>x.id===k))
-              if(!slot)throw Error('已达 24 个作品的上限，请打开已有作品。')
+              if(!slot)throw Error('已达 24 个工作台的上限，请打开已有工作台。')
               target={id:slot,folder:folders().find(w=>w.workspaceId===next.folder)?.workspaceId||folders()[0]?.workspaceId,rows:[]}
               db.projects.push(target)
             }
             if(!target||!personal(target.id)||!next.spec?.name)throw Error('请先为工作台取名。')
+            if(isNew&&m.automatic){
+              const names=new Set([...db.projects.filter(x=>x!==target).flatMap(x=>[x.live?.name,x.spec?.name]),...[...service.catalog.values()].map(x=>x.title)])
+              const base=next.spec.name
+              for(let n=2;names.has(next.spec.name);n++){
+                const suffix=' '+n
+                next.spec={...next.spec,name:base.slice(0,22-suffix.length)+suffix}
+              }
+            }
             if(db.projects.some(x=>x!==target&&[x.spec?.name,x.live?.name].includes(next.spec.name))||
               [...service.catalog.values()].some(x=>x.id!==target.id&&x.title===next.spec.name))throw Error('这个名称已在使用，请换一个名字。')
-            Object.assign(target,{spec:next.spec,trial:next.trial||[],past:next.past?.slice(-8)||[],chat:next.chat?.slice(-24)||[]})
+            Object.assign(target,{spec:next.spec,trial:next.trial||[],past:next.past?.slice(-8)||[],chat:next.chat?.slice(-35)||[],
+              tip:next.tip||'',edited:Math.max(Date.now(),(target.edited||0)+1)})
             studioSave(db)
-            if(isNew)studioViews.delete(viewKey())
-            selection=service.studioChoice=target.id
-            if(isNew)await nameStory(target)
+            if(isNew)saveStudioView(viewKey(),null)
+            selection=target.id
+            rememberDesign(service,selection)
+            if(isNew){
+              try{await nameStory(target,m.choice)}
+              catch(error){service.run(Promise.reject(error))}
+            }
             return answer(m.key,state())
           }
           if(m.type==='rows'&&!maker&&!offer){
@@ -1963,14 +2291,21 @@ function styleMap(tree){
             if(m.install){
               if(!target.live&&m.keep)target.rows=target.trial.slice()
               target.live=target.spec
+              const replaceIcon=Object.hasOwn(target,'draftIcon')&&m.replaceIcon===true
+              if(Object.hasOwn(target,'draftIcon')){
+                target.liveIcon=validIcon(target.draftIcon)
+                delete target.draftIcon
+              }
               studioSave(db)
               studioRegister(service,ownApp(target))
+              if(replaceIcon)localStorage.removeItem(iconStorageKey(target))
+              window.dispatchEvent(new Event(iconChanged))
               saveMarketChoice(target.id,{status:'on'})
               service.rebuildProviders({preserveActive:true})
               if(!service.state.added.includes(target.id))await service.commit(s=>{if(!s.added.includes(target.id))s.added.push(target.id)})
             }
             if(!active())return
-            if(!duoOn(target.id)||!target.live)throw Error('请先安装作品。')
+            if(!duoOn(target.id)||!target.live)throw Error('请先安装工作台。')
             await service.open(target.id)
           }
         }
@@ -1978,9 +2313,23 @@ function styleMap(tree){
           if(m.type==='result')cancel()
           if(live)answer(m.key,{error:err.name==='QuotaExceededError'?'本机空间不足，本次没有保存。':err.message?.slice(0,150)||'操作未完成，请重试。'})
         })}
-        frame.current.contentWindow.postMessage({type:'studio-init',...state()},'*',[port2])
+        if(maker)for(const node of [document.body,document.documentElement])
+          appearance.observe(node,{attributes:true,attributeFilter:['class','lang','data-ds-dark-theme','style']})
+        if(maker&&selection){
+          const project=studioRead().projects.find(p=>p.id===selection)
+          if(project&&project.shared&&service.desks.listed(project.author)){
+            if(!service.desks.minimized.has(makerId))service.desks.expand(makerId)
+            service.publish()
+          }else if(project){
+            service.run(nameStory(project).then(()=>{if(active())post({type:'sync',state:state()})}))
+          }
+        }
+        frame.current.contentWindow.postMessage({type:'studio-init',...state(),
+          appearance:maker?studioAppearance(service,frame.current):undefined},'*',[port2])
       }
-      return h('iframe',{className:'studioFrame',sandbox:'allow-scripts allow-forms',title:entry.title,ref:frame,onLoad:load,srcDoc:studioSource})
+      return h(React.Fragment,null,
+        h('iframe',{key:entryKey,className:'studioFrame',sandbox:'allow-scripts allow-forms',title:entry.title,ref:frame,onLoad:load,srcDoc:studioSource}),
+        maker&&editingIcon&&h(IconEditor,{item:editingIcon.item,studio:editingIcon,close:editingIcon.close}))
     }
 
 
@@ -2026,30 +2375,106 @@ function styleMap(tree){
       return !service.disposed&&workbenchPreference.getSnapshot()&&!service.desks.quiet[sid]&&service.state.added.includes(id)&&
         !service.desks.exclude[sid]?.includes(id)&&duoOn(id)
     }
-    async function registerCapabilities(service,sid,rpc,text,editor,signal,marks){
-      const scope=duoScope(service,sid,text||'')
+    async function registerCapabilities(service,sid,rpc,text,editor,signal,marks,imageIds=[]){
+      const explicit=duoScope(service,sid,text||'')
+      const project=(!explicit||explicit===makerId)&&studioContext(service,sid)
+      const scope=project?makerId:explicit
       const ids=planIds.filter(id=>enabled(service,sid,id)&&(!scope||scope===id)&&
-        (!inStudio(id)||(scope===id&&id!==makerId&&studioHere(service,id)))).map(id=>id.slice(6))
+        (id===makerId?!!project:!inStudio(id)||scope===id&&studioHere(service,id))).map(id=>id.slice(6))
       const q=service.questions.get(sid)
       const prior=q?.until>Date.now()?q.name:undefined
       clearQuestion(service,sid)
       const access={sessionId:sid,requestId:rpc,key:newTicket()}
       const snapshot={issue:service.focusedFeedback,workspace:wsKey(service,sid),scope,question:inStudio(scope)?text:undefined}
-      const design=inStudio(scope)&&scope!==makerId?liveSheet(scope):undefined
+      snapshot.request=(text||'').split('\n').filter(line=>!line.trimStart().startsWith('>')).join(' ')
+      // The composer may already belong to a different turn when a tool runs.
+      // Keep only this submission's Files here. The workbench tool gets no file handles.
+      if(ids.includes(qfId.slice(6))&&imageIds.length){
+        const files=service.ctx.get('conversation').resolveDraftAttachments(imageIds)
+        snapshot.images=files.filter(a=>a.kind==='image'&&!a[Symbol.for('together.selection.note')]).map(a=>a.file)
+        snapshot.imageCount=imageIds.length
+      }
+      if(ids.includes(fbId.slice(6))){
+        const filter=service.writer.last.get(sid)?.inboxFilter
+        if(filter!=null)snapshot.previous=feedbackRows(loadInbox().items,filter)
+      }
+      if(project)snapshot.making={id:project.id,edited:project.edited}
+      const design=project?project.spec:inStudio(scope)&&scope!==makerId?liveSheet(scope):undefined
       if(ids.includes(mindId.slice(6))){
         snapshot.map=mindSelection(sid,marks,scope)
         if(service.state.active===mindId)snapshot.visibleDoc=currentMind()?.state?.documentId
       }
       if(scope===qfId&&service.state.active===qfId)snapshot.visibleDoc=document.querySelector('.paContent:not([hidden]) .vQingfa iframe')?.contentWindow?.dshLocalInbox?.current
       if(scope&&service.state.active===scope&&extensions.has(scope))snapshot.selection=extSelections.get(extReceivers.get(scope))
-      const res=await capApi(service,'linked-turn',{...access,ids,focus:scope?.slice(6),prior,editor,design},signal)
+      const res=await capApi(service,'linked-turn',{...access,ids,focus:scope?.slice(6),prior,editor,design,imageCount:snapshot.imageCount},signal)
       if(res.watch)listenCapabilities(service,access,signal,snapshot)
         .catch(e=>{if(!signal.aborted)console.warn('workbench delivery',e.message)})
     }
+    // Keep the live list local. Resolve deictic requests against the rows the
+    // user saw, before a follow-up counts call can change the filter.
+    const feedbackRows=(items,filter)=>items.filter(i=>inboxMatches(i,filter)).slice(0,3).map(i=>i.id)
+    function feedbackStatusBatch(items,snapshot,data){
+      const request=snapshot.request||''
+      const group=request.match(/(?:这|那|上面|刚才)(?:的)?([两二三四五六七八九十几多\d]+)条/)
+      const scope=typeof data.scope==='string'?data.scope.trim():''
+      if(!scope&&!group)return
+      const after=inboxStates.indexOf(data.status)
+      if(after<0)return ask('请选择待处理、跟进中或已解决。')
+      let selected
+      if(group||scope==='列表'){
+        const expected=group&&({两:2,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10}[group[1]]||Number(group[1]))
+        const ids=snapshot.previous??snapshot.listed??(expected===items.length?items.map(i=>i.id):null)
+        if(!ids)return ask('本轮没有可核对的反馈列表。请先查看最近反馈，确认要改的范围。')
+        const byId=new Map(items.map(i=>[i.id,i]))
+        selected=ids.map(id=>byId.get(id))
+        if((expected&&expected!==ids.length)||selected.some(i=>!i))return ask('刚才的反馈列表和要求的数量不符，请重新核对。')
+      }else{
+        const filter=['全部',...inboxStates,'未解决'].indexOf(scope)
+        if(filter<0||!(scope==='全部'?/全部|所有/.test(request):request.includes(scope)))
+          return ask('请明确要改哪一组反馈，或先显示列表。')
+        selected=items.filter(i=>inboxMatches(i,filter-1))
+      }
+      if(!selected.length)return {summary:'没有匹配的反馈，未修改。'}
+      const rows=selected.filter(i=>i.state!==after).map(i=>({
+        id:i.id,title:i.title,before:i.state,size:i.quotes.length,marker:i.lastStatus
+      }))
+      if(!rows.length)return {summary:'这些反馈均已是'+data.status+'，未修改。'}
+      return {task:{kind:'batchStatus',app:'feedback',rows,after},
+        summary:'已准备将 '+rows.length+' 条反馈标为'+data.status+'。'+(selected.length>rows.length?'已跳过目标状态相同的记录。':'')+'等待用户在卡片确认，尚未写入。无需再逐条调用。'}
+    }
+
+    // A turn is stored under one original RPC. Fold repeated previews into a
+    // single card without losing earlier proposals or replaying any writes.
+    function feedbackTurn(cards,task){
+      if(task.kind==='ask')return cards.length?pack():task
+      if(task.kind==='counts'){
+        if(!cards.some(c=>c.kind!=='counts'))cards.splice(0,cards.length,task)
+      }else{
+        if(cards[0]?.kind==='counts')cards.shift()
+        const captures=cards.find(c=>c.kind==='capture'||c.kind==='batchCapture')
+        const batch=cards.find(c=>c.kind==='batchStatus'&&c.after===task.after)
+        if(task.kind==='capture'&&captures){
+          const rows=captures.rows||[{raw:captures.raw,sample:captures.sample}]
+          if(!rows.some(r=>r.raw===task.raw&&r.sample===task.sample)){
+            rows.push({raw:task.raw,sample:task.sample})
+            cards[cards.indexOf(captures)]={kind:'batchCapture',desk:task.desk,rows}
+          }
+        }else{
+          const covered=batch&&(task.kind==='batchStatus'||(task.kind==='status'&&batch.rows.some(r=>r.id===task.id)))
+          if(!covered&&!cards.some(c=>c.kind===task.kind&&c.id===task.id&&c.after===task.after))cards.push(task)
+        }
+      }
+      return pack()
+      function pack(){return cards.length===1?cards[0]:{kind:'feedbackGroup',desk:task.desk,cards:[...cards]}}
+    }
+
     async function listenCapabilities(service,access,signal,snapshot){
       const {sessionId:sid,requestId:rpc}=access
-      for(let i=0;i<46&&!signal.aborted&&!service.disposed;i++){
+      const proposals=[]
+      while(!signal.aborted&&!service.disposed){
         const reply=await capApi(service,'capability-delivery',access,signal)
+        signal.throwIfAborted()
+        if(service.disposed)return
         if(reply.done)return
         if(!reply.call)continue
         const call=reply.call, desk='local:'+call.app
@@ -2064,8 +2489,10 @@ function styleMap(tree){
         }else if(enabled(service,sid,desk)&&(!snapshot.scope||snapshot.scope===desk)){
           try{
             const out=await runCapability(service,sid,desk,call,snapshot,signal)
-            if(out.task){
-              rememberTalk(service,sid,rpc,{...out.task,desk,name:call.name},signal)
+            if(out.task&&!signal.aborted&&!service.disposed){
+              const task={...out.task,desk,name:call.name}
+              const card=desk===fbId?feedbackTurn(proposals,task):task
+              rememberTalk(service,sid,rpc,card,signal)
               // Pending proposals, guidance and visits have no usage side effect.
               if(['map','counts','library'].includes(out.task.kind)||(out.task.kind==='external'&&call.mode==='read'))service.desks.link(desk,sid)
               service.publish()
@@ -2073,20 +2500,91 @@ function styleMap(tree){
             result=out.summary
           }catch(e){result='未完成，请告知用户。'+String(e.message).slice(0,110)}
         }
-        await capApi(service,'capability-delivery',{...access,result},signal)
-        return
+        const ack=await capApi(service,'capability-delivery',{...access,step:reply.step,result},signal)
+        if(ack.done)return
       }
     }
-    function ask(summary){return {summary:'还缺信息，请追问。'+summary,task:{kind:'ask'}}}
+    function ask(summary,missing){return {summary:'还缺信息，请追问。'+summary,task:{kind:'ask',missing}}}
+    function editableStudioCopy(service,sid,expected){
+      const db=studioRead(),project=db.projects.find(x=>x.id===expected?.id)
+      if(!project||studioContext(service,sid)?.id!==project.id||service.currentSession()!==sid||
+        service.marketOpen||document.body.matches('.studioModal,.studioPreview')||service.disposed)
+        throw Error('当前制作对象已经切换，请回到原来的草稿再继续。')
+      if(project.edited!==expected.edited)throw Error('草稿刚有变化，请先核对。')
+      return {db,project}
+    }
+    function commitStudioEdit(service,sid,db,project){
+      project.edited=Math.max(Date.now(),(project.edited||0)+1)
+      studioSave(db)
+      service.desks.link(makerId,sid)
+      studioClients.get(makerId)?.refresh?.(project.id)
+      service.publish()
+    }
+    function changeStudio(service,sid,expected,data){
+      const {db,project}=editableStudioCopy(service,sid,expected)
+      if(data.kind==='trial'){
+        const duplicate=project.trial?.some(r=>r.title===data.row.title)
+        return {summary:'已显示试填预览，还没有保存。请用户核对后点击「保存试填」。',
+          task:{kind:'studioTrial',expected,row:data.row,detail:(duplicate?'已有同名记录，保存会新增一条。\n':'')+data.detail}}
+      }
+      if(data.kind!=='draft'||!data.spec?.name)throw Error('请明确要改的字段。')
+      const next=data.spec
+      if(db.projects.some(x=>x!==project&&[x.live?.name,x.spec?.name].includes(next.name))||
+        [...service.catalog.values()].some(x=>x.id!==project.id&&x.title===next.name))throw Error('工作台名称已被占用。')
+      for(const prior of [project.live,project.spec].filter(Boolean)){
+        for(const old of prior.fields){
+          if(prior!==project.live&&old.id!=='title'&&!project.trial?.some(r=>r.values?.[old.id]!=null&&r.values[old.id]!==''))continue
+          const field=next.fields.find(f=>f.id===old.id)
+          if(!field||field.type!==old.type||old.options?.some(k=>!field.options?.includes(k)))
+            throw Error('「'+old.label+'」已有记录，请保留原字段、类型和选项。')
+        }
+      }
+      project.past=[...(project.past||[]),project.spec].slice(-8)
+      project.spec=next
+      commitStudioEdit(service,sid,db,project)
+      return {summary:'已保存到「'+next.name+'」草稿，现有字段为'+next.fields.map(x=>x.label).join('、')+'。'+
+        (project.live?'已安装版未变，确认更新才生效。':'')+(data.limit||'')}
+    }
+    function StudioTrial({service,sid,rpc,task}){
+      const [status,set]=React.useState(task.status),[error,warn]=React.useState('')
+      const current=studioContext(service,sid)
+      if(current?.id!==task.expected.id)return null
+      function decide(save){
+        if(status||task.status||service.currentSession()!==sid)return
+        try{
+          if(save){
+            const {db,project}=editableStudioCopy(service,sid,task.expected)
+            const rows=project.trial||[]
+            if(rows.length>=250)throw Error('最多保存 250 条试填记录。')
+            project.trial=[{...task.row,id:Math.max(0,...rows.map(r=>r.id))+1},...rows]
+            commitStudioEdit(service,sid,db,project)
+          }
+          const next=save?'saved':'cancelled'
+          rememberTalk(service,sid,rpc,{...task,status:next})
+          warn('');set(next)
+        }catch(e){warn(e.message)}
+      }
+      return h('section',{className:'smReceipt wrReceipt','data-target':'studio-trial','data-status':status||'ask'},
+        h('header',null,h(WorkbenchIcon,{entry:service.catalog.get(makerId),size:16}),
+          h('span',null,current.spec.name+' · '+(status==='saved'?'已保存试填':status?'已取消':'仅试填')),
+          !status&&h('button',{type:'button',onClick:()=>decide(false)},'取消'),
+          !status&&h('button',{type:'button',onClick:()=>decide(true)},'保存试填')),
+        h('div',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},task.detail),
+        error&&h('aside',{role:'alert'},error))
+    }
     async function runCapability(service,sid,id,call,snapshot,signal){
       const {action,data,mode}=call
+      if(id===makerId&&action==='design'&&snapshot.making){
+        signal.throwIfAborted()
+        return changeStudio(service,sid,snapshot.making,data)
+      }
       if(inStudio(id)){
         const run=studioClients.get(id)
         if(!run||action!=='manage'||id!==snapshot.scope||!studioHere(service,id)||sid!==service.currentSession())return {summary:'请回到对应的作品再试。'}
         return {summary:await run(sid,data,signal,snapshot.question)}
       }
       if((id===mindId||id===qfId)&&action==='inspect'&&mode==='read')return inspectDocuments(service,id,data,snapshot,signal)
-      if(id===mindId)return mindAction(service,action,data,signal,snapshot.map)
+      if(id===mindId)return mindAction(service,action,data,signal,snapshot.map,snapshot.request)
       if(id===fbId){
         const task=(kind,extra)=>({kind,app:'feedback',...extra})
         if(action==='capture'){
@@ -2103,15 +2601,21 @@ function styleMap(tree){
             return {task:task('counts',{filter:-1}),summary:'当前会话没有选中的反馈，已附最近列表，点标题可打开详情。'}
           }
           const filter=[...inboxStates,'未解决'].indexOf(data.status)
+          snapshot.listed=feedbackRows(items,filter)
           const count=items.filter(item=>inboxMatches(item,filter)).length
           const counts=inboxCounts(items)
           const title=filter===-1?'全部':data.status
           return {task:task('counts',{filter}),summary:title+'共 '+count+' 条。各状态总数为'+inboxStates.map((s,i)=>s+' '+counts[i]+' 条').join('，')+
             '。可点击的实时列表卡片在回答下方，按最近录入排序。只用一句简短的话回答，问数量才报对应数量，问列表时提示点标题看详情。不要复述各状态数字、猜测标题或要求用户另开工作台。'}
         }
+        if(action==='status'){
+          const batch=feedbackStatusBatch(items,snapshot,data)
+          if(batch)return batch
+        }
         const from=typeof data.from==='string'?data.from.trim():''
         const matches=from?items.filter(i=>i.title===from):[]
         const focus=snapshot.scope===fbId&&items.find(i=>i.id===snapshot.issue)
+        if(action==='status'&&matches.length>1)return ask('存在同名的反馈，请在反馈箱选中具体的一条，或者明确指定列表中的多条。')
         const issue=from?(matches.length===1?matches[0]:matches.includes(focus)?focus:null):focus
         if(!issue)return ask('请在反馈箱选中一条问题，或提供能唯一确定它的原始完整标题。')
         if(action==='retitle'){
@@ -2131,13 +2635,32 @@ function styleMap(tree){
       if(id===qfId&&action==='prepare'&&mode==='read'){
         return {task:{kind:'prepare'},summary:'仅展示轻发准备入口。体验版不能群发或发布，也没有保存草稿。可先撰稿、保存到本机和预览。'}
       }
+      if(id===qfId&&action==='attach'&&mode==='confirm'){
+        const pics=await messagePictures(snapshot,true,signal)
+        if(!pics.length)return ask('请随消息附上要加入原稿的图片，说明要加到哪一篇。')
+        const state=await savedQingfa(signal)
+        const from=String(data.from||'').trim()
+        const matches=(state?.docs||[]).filter(d=>from?d.base.title.trim()===from:d.id===snapshot.visibleDoc)
+        const found=matches.length===1&&matches[0]
+        if(!found||(from&&!snapshot.request.includes(from)))return ask('请提供唯一的草稿完整标题，或在轻发里打开目标稿件后添加图片。')
+        const title=found.base.title.trim()||found.base.text.slice(0,22)||'未命名草稿'
+        const ticket=newTicket()
+        signal.throwIfAborted()
+        await commitDraft(service,{sid,ticket,workspace:snapshot.workspace,target:'qf',confirm:true,
+          dest:{mode:'images',id:found.id,title,stamp:draftStamp(found)},imageCount:pics.length,
+          payload:{title,body:'',type:found.type,pics}},'deliver')
+        return {task:{kind:'draft',ticket},summary:'已准备将 '+pics.length+' 张本条消息的图片加到原稿。请用户点卡片确认，尚未写入。'}
+      }
       if(id===qfId&&action==='create'&&mode==='create'){
         const title=String(data.title||'').trim(),body=String(data.body||'').trim()
         if(title.length>128||body.length>12000)throw Error('超过本机稿件长度限制。')
+        const pics=await messagePictures(snapshot,data.images===true||data.images==='true',signal)
+        signal.throwIfAborted()
         const ticket=newTicket()
-        const r=await commitDraft(service,{sid,ticket,workspace:snapshot.workspace,target:'qf',blank:!title&&!body,
-          payload:{title,body,type:data.type==='article'?'article':'idea'}},'deliver')
-        return {task:{kind:'draft',ticket},summary:r.status==='saved'?'已写入轻发本机草稿，可以查看或撤销。':'尚待确认。'}
+        const r=await commitDraft(service,{sid,ticket,workspace:snapshot.workspace,target:'qf',blank:!title&&!body&&!pics.length,
+          payload:{title,body,pics,type:data.type==='article'||(pics.length&&!data.type)?'article':'idea'}},'deliver')
+        const detail=r.imageCount?'已加入本条消息的 '+r.imageCount+' 张图片。':''
+        return {task:{kind:'draft',ticket},summary:r.status==='saved'?'已写入轻发本机草稿。'+detail+'可以查看或撤销。':'尚待确认。'}
       }
       if(!extensions.has(id))throw Error('未找到对应的本机实现')
       const db=extRead(id)
@@ -2152,10 +2675,15 @@ function styleMap(tree){
     function CapabilityCard({service,store,sid,rpc,task,origin,request}){
       if(task.kind==='recommend'||task.kind==='prepare')return h(DeskChoices,{service,sid,task})
       if(!enabled(service,sid,task.desk)||!duoAllows(service,sid,task.desk))return null
-      if(task.kind==='ask')return null
+      if(task.kind==='studioTrial')return h(StudioTrial,{service,sid,rpc,task})
+      if(task.kind==='ask')return h(QuestionHint,{service,sid,rpc,task})
+      if(task.kind==='feedbackGroup')return h(React.Fragment,null,...task.cards.map((card,i)=>
+        h(CapabilityCard,{key:i,service,store,sid,rpc,task:card,origin:origin+':group:'+i,request})))
+      if(task.kind==='batchStatus'||task.kind==='batchCapture')return h(FeedbackBatch,{service,sid,task,origin})
       if(task.kind==='library')return h(DocumentCard,{service,sid,task})
-      if(task.kind==='map')return h(MapReceipt,{service,sid,task})
-      if(task.kind==='rename')return h(NodeRenameCard,{service,sid,rpc,task})
+      if(task.kind==='map')return h(MapReceipt,{service,sid,task,rpc})
+      if(task.kind==='removeNodes')return h(RemovalCard,{service,sid,rpc,task})
+      if(task.kind==='rename'||task.kind==='addNode')return h(NodeChangeCard,{service,sid,rpc,task})
       if(task.kind==='counts')return h(InboxListCard,{service,sid,task,rpc})
       if(task.kind==='external')return h(ExtensionCard,{service,sid,rpc,task})
       if(task.kind==='draft')return h(DraftResult,{service,store,sessionId:sid,meta:task.ticket,streaming:false})
@@ -2310,16 +2838,18 @@ function styleMap(tree){
       let saved={}
       try{saved=JSON.parse(localStorage.getItem(deskKey)||'{}')}catch{}
       // Only navigation metadata persists. DSH owns the actual drafts and conversation data.
-      const {exclude={},quiet={},last={},links={},started=false,side=[],recent=[]}=saved
+      const {exclude={},quiet={},last={},links={},started=false,side=[],recent=[],studioLast={},studioFull={}}=saved
       const holds=new Map(), expanded=new Set(), docked=new Map(), seen=new Set()
       // Only an explicit minimize is sticky. Clicking the workbench keeps the draft strip.
-      const minimized=new Set(planIds.filter(id=>Array.isArray(saved.minimized)&&saved.minimized.includes(id)))
+      // Studio is registered asynchronously, after the desktop preferences load.
+      const known=id=>id===makerId||planIds.includes(id)
+      const minimized=new Set(Array.isArray(saved.minimized)?saved.minimized.filter(known):[])
       const runStarts=new Map()
-      const geometry=(name,valid)=>new Map(Object.entries(saved[name]||{}).filter(([id,p])=>planIds.includes(id)&&p&&valid(p)))
+      const geometry=(name,valid)=>new Map(Object.entries(saved[name]||{}).filter(([id,p])=>known(id)&&p&&valid(p)))
       const anchors=geometry('anchors',p=>[p.x,p.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1))
       const windows=geometry('windows',p=>[p.w,p.h].every(n=>Number.isFinite(n)&&n>0&&n<=32768))
       const toolbars=geometry('toolbars',p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))
-      const ds=service.desks={sampleSession:saved.sampleSession,exclude,quiet,last,links,started,expanded,minimized,docked,seen,holds,side:new Set(side),recent,windows,anchors,toolbars,runStarts,
+      const ds=service.desks={studioLast,studioFull,chatFolders:new Set(),foldedRelated:new Set(),sampleSession:saved.sampleSession,exclude,quiet,last,links,started,expanded,minimized,docked,seen,holds,side:new Set(side),recent,windows,anchors,toolbars,runStarts,
         glance(id,sid){
           if(service.disposed||service.state.active!==id||service.currentSession()!==sid||last[id]!==sid||!expanded.has(id)||ds.side.has(id))return
           ds.toggle(id,false)
@@ -2339,7 +2869,7 @@ function styleMap(tree){
           ds.save()
         },
         save(){
-          try{localStorage.setItem(deskKey,JSON.stringify({sampleSession:ds.sampleSession,exclude,quiet,last,links,started:ds.started,side:[...ds.side],minimized:[...minimized],recent:ds.recent,
+          try{localStorage.setItem(deskKey,JSON.stringify({sampleSession:ds.sampleSession,studioLast,studioFull,exclude,quiet,last,links,started:ds.started,side:[...ds.side],minimized:[...minimized],recent:ds.recent,
             anchors:Object.fromEntries(anchors),windows:Object.fromEntries(windows),toolbars:Object.fromEntries(toolbars)}))}catch{/* Window geometry still lives in memory. */}
         },
         listed(sid){
@@ -2401,6 +2931,7 @@ function styleMap(tree){
         visit(id,sid){
           if(!id||!sid)return
           last[id]=sid
+          if(id===makerId&&personal(service.studioChoice))studioLast[service.studioChoice]=sid
           ds.noteRecent(sid)
           seen.add(id)
           // Keep navigation history separate from actions completed in this session.
@@ -2519,8 +3050,14 @@ function styleMap(tree){
         if(!selected||!enabled)return
         ds.hold(selected)
         if(service.ready&&!state.active)service.rememberNativeSession(selected)
-        ds.prune()
-      },[selected,enabled,service.ready,state.active])
+      },[ds,selected,enabled,service.ready,state.active])
+      // Native conversation slots unsubscribe during passive cleanup. Keep
+      // the previous binding alive through that commit, including on reload.
+      React.useEffect(()=>{
+        if(!selected||!enabled)return
+        const frame=requestAnimationFrame(()=>{if(!service.disposed)ds.prune()})
+        return ()=>cancelAnimationFrame(frame)
+      },[ds,selected,enabled,service.ready,state.active])
       return {current,tabs,close,open,entries,source:ds.source,selected}
     }
 
@@ -2937,23 +3474,32 @@ function styleMap(tree){
     const projectNS='dsh-desktop-workbenches.projects'
     const projectLabels={
       zh:{
-        new:'新建对话',history:'历史对话',all:'全部项目',projects:'项目',recent:'最近对话',drafts:'草稿',here:'当前',active:'运行中',draft:'草稿',
-        pick:'选择项目或打开历史对话',search:'搜索所有项目和对话',clear:'清空搜索',open:'在这里打开',project:'所属项目',
-        make:'新建项目',name:'项目名称',example:'例如，春季内容计划',create:'创建项目并开始对话',cancel:'取消',busy:'正在创建…',
-        local:'将在本机实验目录中创建同名文件夹。',folder:'使用已有文件夹',using:'用这个文件夹新建对话',
-        invalid:'请输入有效项目名，不能包含路径或特殊符号。',duplicate:'这个项目名已存在，请换个名称。',projectGone:'该项目已移除，请重新选择。',
-        createFailed:'没能建立项目，请检查本机存储后重试。',failed:'打开失败，请重试。',empty:'这个项目还没有对话',none:'没有匹配的对话',blank:'未命名对话',in:'在',begin:'新建对话',results:'搜索结果',choose:'选择项目后即可新建对话',dateNow:'刚刚',close:'关闭',inPanel:'只在右侧切换对话',resume:'继续这条对话'
+        chooseWorkspace:'选择工作区',
+        new:'新会话',active:'运行中',draft:'草稿',blank:'未命名会话',pick:'切换会话',search:'搜索会话',filters:'筛选会话',
+        all:'全部会话',hasDraft:'有草稿',related:'与%s相关',seeAll:'查看全部相关会话',locate:'在「%s」中定位',reset:'显示全部',
+        clear:'清空搜索',close:'关闭',cancel:'取消',projects:'工作区',newIn:'在「%s」中新建会话',make:'新建工作区',name:'工作区名称',
+        create:'创建工作区并开始会话',folder:'使用已有文件夹',using:'在这个文件夹中新建会话',choose:'新建工作区后即可开始会话',
+        invalid:'请输入有效的工作区名称，不能包含路径或特殊符号。',duplicate:'工作区已存在，请换个名称。',projectGone:'会话或工作区已移除，请重新选择。',
+        createFailed:'未能创建工作区，请检查本机存储后重试。',failed:'打开失败，请重试。',none:'没有匹配的会话',
+        loading:'正在搜索会话内容…',partial:'暂时只能搜索工作区、标题和草稿',more:'还有更多匹配，请缩小搜索范围'
       },
       en:{
-        new:'New chat',history:'Chat history',all:'All projects',projects:'Projects',recent:'Recent chats',drafts:'Drafts',here:'Current',active:'Running',draft:'Draft',
-        pick:'Choose a project or open a chat',search:'Search projects and chats',clear:'Clear search',open:'Open here',project:'Project',
-        make:'New project',name:'Project name',example:'e.g. Spring editorial calendar',create:'Create project and start chat',cancel:'Cancel',busy:'Creating…',
-        local:'A folder with this name will be created in the local lab.',folder:'Use an existing folder',using:'Start chat in this folder',
-        invalid:'Enter a valid project name without a path or special characters.',duplicate:'That project name already exists.',projectGone:'That project was removed. Choose another one.',
-        createFailed:'Could not create the project. Check local storage and try again.',failed:'Could not open. Please retry.',empty:'No chats in this project yet',none:'No matching chats',blank:'Untitled chat',in:'New chat in ',begin:'',results:'Search results',choose:'Choose a project to start a chat',dateNow:'Just now',close:'Close',inPanel:'Switch only this chat panel',resume:'Continue chat'
+        chooseWorkspace:'Choose workspace',
+        new:'New chat',active:'Running',draft:'Draft',blank:'Untitled chat',pick:'Switch chats',search:'Search chats',filters:'Filter chats',
+        all:'All chats',hasDraft:'With drafts',related:'Related to %s',seeAll:'View all related chats',locate:'Locate in %s',reset:'Show all',
+        clear:'Clear search',close:'Close',cancel:'Cancel',projects:'Workspaces',newIn:'New chat in %s',make:'New workspace',name:'Workspace name',
+        create:'Create workspace and start a chat',folder:'Use an existing folder',using:'Start a chat in this folder',choose:'Create a workspace to start a chat',
+        invalid:'Enter a valid name without paths or special characters.',duplicate:'This workspace already exists. Choose another name.',projectGone:'Chat or workspace removed. Choose another one.',
+        createFailed:'Could not create the workspace. Check local storage and try again.',failed:'Could not open. Please retry.',none:'No matching chats',
+        loading:'Searching messages…',partial:'Only workspace names, titles and drafts are searchable right now',more:'More results available. Narrow your search.'
       }
     }
     const projectGlyphs={
+      new:'M9 19H7a4 4 0 0 1-4-4V9a7 7 0 0 1 7-7h4a7 7 0 0 1 7 7v3a7 7 0 0 1-7 7h-2l-5 3 1-3M12 7v7m-3.5-3.5h7',
+      opened:'M3 18V6q0-2 2-2h5l2 3h6q2 0 2 2m-17 9 3-8h16l-3 9H4q-1 0-1-1Z',
+      closed:'M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z',
+      filters:'M3 7h5m5 0h8M3 17h9m5 0h4M8 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0m4 10a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
+      done:'M5 12l5 5L20 7',next:'m9 5 7 7-7 7',
       plus:'M4 12h16M12 4v16',folder:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
       add:'M3 16V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v4M3 16v2a2 2 0 0 0 2 2h6m7-6v8m-4-4h8',
       all:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -2968,45 +3514,119 @@ function styleMap(tree){
       if(w.title==='default-workspace')return both('默认工作区','Default workspace')
       return w.title?.trim()||w.path?.split(/[\\/]/).filter(Boolean).at(-1)||w.path
     }
+    // The sidebar owns membership and manual order. Only read its persisted
+    // view on opening this popover. Collapsing here must not move the sidebar.
+    function sidebarView(){
+      try{return JSON.parse(localStorage.getItem('dsh.workspace.view.v5'))||{}}catch{return {}}
+    }
+    const pickerText=value=>String(value||'').normalize('NFKC').toLocaleLowerCase()
+    function pickerGroups(service,entry,sid,t,workspaces,sessions,view){
+      const ds=service.desks,known=new Set(),archived=new Set(workspaces.archivedSessionIds)
+      const pinned=new Map((workspaces.pinnedSessionIds||[]).map((id,i)=>[id,i]))
+      const manual=view.orderBy==='manual'
+      return workspaces.items.filter(w=>service.workspaceVisible(w.workspaceId,entry.id)).map(w=>{
+        const folder=projectTitle(w)
+        const saved=manual&&view.sessionOrderByAccount?.[w.workspaceId]
+        const order=new Map(Array.isArray(saved)?saved.map((id,i)=>[id,i]):[])
+        const rows=[]
+        for(const id of w.sessionIds){
+          const row=sessions[id]
+          if(!row||known.has(id)||archived.has(id)||row.origin==='subagent'||row.origin==='side')continue
+          // Do not bind a dormant session just to determine its draft status.
+          const draft=ds.holds.has(id)?ds.draft(id):''
+          if(row.blank&&!draft&&!row.running&&id!==sid)continue
+          const title=row.title?.trim()||draft||(row.blank?t('new'):row.displayTitle||t('blank'))
+          const related=ds.forSession(id).includes(entry.id)
+          const section=row.blank&&id===sid?0:pinned.has(id)?1:2
+          const rank=order.get(id)??(manual&&pinned.has(id)?pinned.get(id)-pinned.size:Infinity)
+          rows.push({id,workspace:w,project:folder,title,draft,running:row.running,related,
+            updatedAt:Number(row.updatedAt)||0,section,rank})
+          known.add(id)
+        }
+        rows.sort((a,b)=>a.section-b.section||a.rank-b.rank||b.updatedAt-a.updatedAt||(a.id<b.id?-1:1))
+        return {workspace:w,folder,rows}
+      })
+    }
+    // Reuse the same content search as DSH. Keep local draft/title matches
+    // usable while it runs and never show hits from outside the visible tree.
+    function usePickerSearch(ctx,query){
+      const [result,set]=React.useState(null)
+      React.useEffect(()=>{
+        if(!query){set(null);return}
+        const controller=new AbortController()
+        const timer=setTimeout(async()=>{
+          try{
+            const response=await ctx.sessions.search(query,controller.signal)
+            if(controller.signal.aborted)return
+            if(!response.ok)throw Error('search failed')
+            set({query,ids:new Set(response.value.items.map(item=>item.sessionId)),more:response.value.hasMore})
+          }catch{if(!controller.signal.aborted)set({query,failed:true})}
+        },180)
+        return ()=>{clearTimeout(timer);controller.abort()}
+      },[ctx,query])
+      return query&&result?.query===query?result:null
+    }
     function ProjectPanel({service,entry,sid,root,close,t}){
       const ds=service.desks,ctx=service.ctx
-      const dialog=React.useRef(null),search=React.useRef(null),field=React.useRef(null)
+      const dialog=React.useRef(null),search=React.useRef(null),field=React.useRef(null),tree=React.useRef(null)
       const live=React.useRef(true),picking=React.useRef(false),busy=React.useRef(false)
       const [pending,setPending]=React.useState(false)
       const [scope,select]=React.useState('all')
       const [query,filter]=React.useState('')
       const [name,rename]=React.useState('')
-      const [creating,create]=React.useState(false)
+      const [mode,setMode]=React.useState('')
       const [error,warn]=React.useState('')
-      const [page,setPage]=React.useState('home')
+      const [view]=React.useState(sidebarView)
+      const [closed,fold]=React.useState(()=>new Set(ds.chatFolders))
+      const [filteredClosed,foldResults]=React.useState(()=>new Set())
+      const [relatedOpen,reveal]=React.useState(()=>!ds.foldedRelated.has(entry.id))
+      const [located,locate]=React.useState(null)
       const previous=React.useRef()
       const workspaces=ctx.workspaces.list.getSnapshot()
       const sessions=ctx.sessions.list.getSnapshot().byId
-      const projects=workspaces.items.filter(w=>service.workspaceVisible(w.workspaceId,entry.id))
-      const scoped=projects.find(w=>w.workspaceId===scope)
-      const lower=str=>String(str||'').normalize('NFKC').toLocaleLowerCase()
-      const q=lower(query.trim())
-      const rows=[]
-      const known=new Set(),archived=new Set(workspaces.archivedSessionIds)
-      for(const w of projects){
-        for(const id of w.sessionIds){
-          const row=sessions[id]
-          if(!row||known.has(id)||archived.has(id)||row.parentId)continue
-          const draft=ds.holds.has(id)?ds.draft(id):''
-          if(row.blank&&!draft&&!row.running&&id!==sid)continue
-          const title=row.title?.trim()||draft||(row.blank?t('new'):row.displayTitle||t('blank'))
-          rows.push({id,workspace:w,project:projectTitle(w),title,draft,running:row.running,updatedAt:row.updatedAt})
-          known.add(id)
-        }
-      }
-      const list=rows.filter(r=>q?lower(r.title+' '+r.project+' '+r.draft).includes(q):
-        scope==='all'||r.workspace.workspaceId===scope)
-        .sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0))
+      const groups=pickerGroups(service,entry,sid,t,workspaces,sessions,view)
+      const creating=mode==='create',searching=mode==='search'
+      const trimmed=query.trim(),q=pickerText(trimmed)
+      const hits=usePickerSearch(ctx,trimmed)
+      const filtered=!!q||scope!=='all'
+      const matches=r=>(scope==='all'||(scope==='related'?r.related:!!r.draft))&&
+        (!q||pickerText(r.title+' '+r.project+' '+r.draft).includes(q)||hits?.ids?.has(r.id))
+      const visible=filtered?groups.map(group=>({...group,rows:group.rows.filter(matches)})).filter(group=>group.rows.length):groups
+      const ranks=new Map(ds.recent.map((v,i)=>[v,i]))
+      const shortcuts=mode||filtered?[]:groups.flatMap(g=>g.rows).filter(r=>r.id!==sid&&r.related)
+        .sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity)||b.updatedAt-a.updatedAt)
       const current=()=>live.current&&!service.disposed&&service.state.active===entry.id&&service.currentSession()===sid
-      const reset=()=>{warn('');create(false);rename('')}
-      const change=id=>{filter('');select(id);reset()}
-      const go=(next,id='all')=>{change(id);setPage(next)}
-      previous.current=page!=='home'?()=>go(page==='project'?'projects':'home'):null
+      function edit(next=''){
+        warn('');rename('');filter('');setMode(next===mode?'':next);locate(null);foldResults(new Set())
+      }
+      function applyScope(id){select(id);edit()}
+      previous.current=mode?()=>edit():filtered?()=>applyScope('all'):null
+      function toggleFolder(id){
+        const next=new Set(filtered?filteredClosed:closed)
+        if(next.has(id))next.delete(id)
+        else next.add(id)
+        if(filtered)foldResults(next)
+        else{ds.chatFolders=next;fold(next)}
+      }
+      function toggleRelated(){
+        if(relatedOpen)ds.foldedRelated.add(entry.id)
+        else ds.foldedRelated.delete(entry.id)
+        reveal(!relatedOpen)
+      }
+      function findOriginal(row,keyboard){
+        const id=row.workspace.workspaceId
+        if(closed.has(id))toggleFolder(id)
+        locate({row,keyboard})
+      }
+      React.useLayoutEffect(()=>{
+        if(!located)return
+        const row=[...tree.current.querySelectorAll('[data-chat-id]')].find(n=>n.dataset.chatId===located.row.id)
+        if(!row)return
+        if(located.keyboard)row.focus({preventScroll:true})
+        row.scrollIntoView({block:'nearest'})
+        const timer=setTimeout(()=>locate(null),1550)
+        return ()=>clearTimeout(timer)
+      },[located])
       const dismiss=()=>{
         if(busy.current)return
         close()
@@ -3014,23 +3634,25 @@ function styleMap(tree){
       }
       React.useLayoutEffect(()=>{
         live.current=true
-        const el=dialog.current
+        const el=dialog.current,frame=root.current?.closest('.dshWbConversation')
         const place=()=>{
           const r=root.current?.getBoundingClientRect()
           if(!r)return
+          const bounds=frame?.getBoundingClientRect()
           const below=innerHeight-r.bottom-14,above=r.top-12
+          const room=bounds?Math.min(bounds.height-54,Math.max(282,bounds.height-116)):480
+          el.style.width=Math.min(292,Math.max(210,(bounds?.width||312)-20),innerWidth-16)+'px'
           const up=below<270&&above>below
           el.style.left=Math.max(7,Math.min(innerWidth-el.offsetWidth-7,r.left))+'px'
           el.style.right='auto'
-          el.style.maxHeight=Math.min(480,Math.max(165,up?above:below),innerHeight-16)+'px'
+          el.style.maxHeight=Math.min(Math.max(165,room),Math.max(165,up?above:below),innerHeight-16)+'px'
           el.style.top=Math.max(6,Math.min(innerHeight-el.offsetHeight-8,up?r.top-el.offsetHeight-5:r.bottom+5))+'px'
         }
         const esc=e=>{
           if(e.key!=='Escape'||e.isComposing||e.keyCode===229||picking.current)return
           e.preventDefault();e.stopImmediatePropagation()
           if(busy.current)return
-          if(field.current)reset()
-          else if(search.current?.value)filter('')
+          if(search.current?.value){filter('');foldResults(new Set())}
           else if(previous.current)previous.current()
           else dismiss()
         }
@@ -3038,6 +3660,7 @@ function styleMap(tree){
         const blur=()=>{if(!picking.current&&!busy.current)close()}
         const resize=new ResizeObserver(place)
         resize.observe(el)
+        if(frame)resize.observe(frame)
         if(root.current)resize.observe(root.current)
         const host=root.current?.closest('.dshWbBody')
         if(host)resize.observe(host)
@@ -3059,13 +3682,13 @@ function styleMap(tree){
         }
       },[])
       React.useLayoutEffect(()=>{
-        const focus=(creating?field:search).current||dialog.current
-        focus?.focus({preventScroll:true})
-        dialog.current?.scrollTo(0,0)
-      },[creating,page])
-      React.useLayoutEffect(()=>{
-        dialog.current?.scrollTo(0,0)
-      },[query,scope])
+        const panel=tree.current
+        panel.scrollTop=0
+        const focus=field.current||search.current||dialog.current
+        focus.focus({preventScroll:true})
+        if(!mode&&!shortcuts.length&&!filtered)panel.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
+      },[mode,scope])
+      React.useLayoutEffect(()=>{if(searching)tree.current.scrollTop=0},[query,searching])
       async function run(work){
         if(busy.current||!current())return
         busy.current=true
@@ -3082,8 +3705,10 @@ function styleMap(tree){
       }
       function open(row){
         return run(async()=>{
-          if(!ds.listed(row.id)||!service.workspaceFor(row.id))throw Error('projectGone')
-          if(row.id!==sid)await service.open(entry.id,row.id)
+          const ws=service.workspaceFor(row.id)
+          if(!ds.listed(row.id)||!ws||!service.workspaceVisible(ws.workspaceId,entry.id))throw Error('projectGone')
+          ds.chatFolders.delete(ws.workspaceId)
+          if(row.id!==sid)await service.open(entry.id,row.id,entry.id===makerId?{design:service.studioChoice}:undefined)
           if(service.state.active===entry.id&&ds.last[entry.id]===row.id)ds.focusChat(entry.id)
         })
       }
@@ -3091,16 +3716,18 @@ function styleMap(tree){
         if(!current())return false
         if(!ws?.workspaceId)throw Error('projectGone')
         await service.showWorkspace(ws.workspaceId,entry.id)
-        if(current())await ds.fresh(entry.id,ws.workspaceId)
+        if(current()){
+          ds.chatFolders.delete(ws.workspaceId)
+          await ds.fresh(entry.id,ws.workspaceId)
+        }
       }
       function addProject(){
         return run(async()=>{
           const title=name.trim().normalize('NFC')
           if(!title||title.length>48||/^[.]|[. ]$|[\x00-\x1f\x7f\/\\:*?"<>|]/u.test(title))throw Error('invalid')
-          if(workspaces.items.some(w=>lower(projectTitle(w))===lower(title)))throw Error('duplicate')
+          if(workspaces.items.some(w=>pickerText(projectTitle(w))===pickerText(title)))throw Error('duplicate')
           const ws=await ds.createProject(title)
           if(!current())return false
-          change(ws.workspaceId)
           await begin(ws)
         })
       }
@@ -3112,7 +3739,6 @@ function styleMap(tree){
           if(!current()||!path)return false
           const ws=await ctx.workspaces.create({path})
           if(!current())return false
-          change(ws.workspaceId)
           await begin(ws)
         })
       }
@@ -3121,7 +3747,7 @@ function styleMap(tree){
         if(e.nativeEvent.isComposing||e.keyCode===229)return
         const focusables=[...dialog.current.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(x=>x.getClientRects().length)
         if(e.key==='Tab'&&focusables.length){
-          const next=focusables.indexOf(e.target)+(e.shiftKey?-1:1)
+          const next=e.target===dialog.current?(e.shiftKey?-1:0):focusables.indexOf(e.target)+(e.shiftKey?-1:1)
           e.preventDefault();focusables[(next+focusables.length)%focusables.length].focus()
         }
         if(creating)return
@@ -3132,20 +3758,80 @@ function styleMap(tree){
           if(pos<0&&e.key==='ArrowUp')items.at(-1).focus()
           else (items[pos+(e.key==='ArrowDown'?1:-1)]||search.current||(e.key==='ArrowDown'?items[0]:items.at(-1))).focus()
         }
-        if(e.key==='Enter'&&e.target===search.current&&q&&list.length){
-          e.preventDefault();open(list[0])
+        if(e.key==='Enter'&&e.target===search.current&&q){
+          e.preventDefault()
+          const first=visible.find(g=>!filteredClosed.has(g.workspace.workspaceId))?.rows[0]
+          if(first)open(first)
         }
       }
-      const iconButton=(glyph,label,fn)=>h('button',{type:'button',className:'vpIcon',title:label,'aria-label':label,onClick:fn,disabled:pending},pg(glyph))
-      const newForm=h('form',{className:'vpForm',onSubmit:e=>{e.preventDefault();addProject()}},
-        h('header',null,iconButton('back',t('cancel'),reset),h('strong',null,t('make')),iconButton('x',t('close'),dismiss)),
-        h('label',null,t('name'),h('input',{ref:field,maxLength:48,value:name,placeholder:t('example'),disabled:pending,onChange:e=>{rename(e.target.value);warn('')}})),
-        h('small',null,t('local')),
-        h('button',{type:'submit',className:'vpConfirm',disabled:pending||!name.trim()},pending?t('busy'):t('create')),
-        h('button',{type:'button',className:'vpFolder',disabled:pending,title:t('using'),onClick:useFolder},pg('folder'),t('folder')))
-      const browse=floatMenu({service,entry,sid,t,ds,page,go,previous,projects,scoped,list,query,filter,search,pending,iconButton,open,close,begin:ws=>run(()=>begin(ws)),create:()=>create(true)})
-      return require('react-dom').createPortal(h('div',{className:'vpPanel vfPanel',tabIndex:-1,ref:dialog,role:'dialog','aria-label':t('pick'),'aria-busy':pending,'data-dsh-no-drag':'','data-creating':creating,
-        onKeyDown:handleKey},creating?newForm:browse,error&&h('div',{className:'vpError',role:'alert'},error)),document.body)
+      function iconButton(glyph,label,fn,active){
+        return h('button',{type:'button',className:'vpIcon',title:label,'aria-label':label,'aria-expanded':active,
+          onClick:fn,disabled:pending},pg(glyph,15))
+      }
+      function chat(row,quick=false){
+        const marked=!quick&&row.id===sid
+        const status=row.running?t('active'):row.draft&&!marked?t('draft'):null
+        const button=h('button',{key:row.id,type:'button',className:'vpChat',onClick:()=>open(row),disabled:pending,
+          'data-chat-id':quick?undefined:row.id,'data-located':!quick&&located?.row.id===row.id||undefined,
+          'aria-current':marked?'true':undefined,title:row.title+' · '+row.project},
+          h('span',null,row.title),status&&h('small',null,status))
+        if(!quick)return button
+        const label=t('locate').replace('%s',()=>row.project)
+        return h('div',{key:row.id,className:'vpQuick','data-shortcut':row.id},button,
+          h('button',{type:'button',className:'vpSource',title:label,'aria-label':label+' '+row.title,disabled:pending,
+            onClick:e=>findOriginal(row,e.detail===0)},row.project))
+      }
+      const active=service.workspaceFor(sid)||service.defaultWorkspace(entry.id)
+      const related=t('related').replace('%s',()=>displayEntry(entry).title)
+      const filters={all:t('all'),related,draft:t('hasDraft')}
+      const newChat=(w,top=false)=>{
+        const title=t('newIn').replace('%s',()=>projectTitle(w))
+        return h('button',{type:'button',className:top?'vfAction vpNew':'vpChat vpBlank','data-item':top?'new':'new-here',
+          disabled:pending||!w,title,onClick:()=>run(()=>begin(w))},pg(top?'new':'plus',top?16:14),t('new'))
+      }
+      function group({workspace:w,folder,rows}){
+        const id=w.workspaceId,opened=!(filtered?filteredClosed:closed).has(id)
+        return h('div',{key:id,className:'vpGroup','data-folder-id':id},
+          h('div',{className:'vpBranch'},
+            h('button',{type:'button',className:'vfAction vpFolderName','aria-expanded':opened,disabled:pending,
+              title:w.path||folder,onClick:()=>toggleFolder(id)},pg(opened?'opened':'closed',16),h('span',null,folder)),
+            iconButton('plus',t('newIn').replace('%s',()=>folder),()=>run(()=>begin(w)))),
+          opened&&(rows.length?rows.map(r=>chat(r)):newChat(w)))
+      }
+      const message=trimmed&&!hits?t('loading'):hits?.failed?t('partial'):hits?.more?t('more'):''
+      const browse=h(React.Fragment,null,newChat(active,true),
+        h('div',{ref:tree,className:'vpTree'},
+          shortcuts.length>0&&h('div',{className:'vpShortcuts',role:'group','aria-label':related},
+            h('button',{type:'button',className:'vfAction vpRelated',disabled:pending,'aria-expanded':relatedOpen,onClick:toggleRelated},
+              h(WorkbenchIcon,{entry,size:16}),h('span',null,related),pg('down',13)),
+            relatedOpen&&shortcuts.slice(0,2).map(r=>chat(r,true)),
+            relatedOpen&&shortcuts.length>2&&h('button',{type:'button',className:'vfAction vpAllRelated',disabled:pending,
+              onClick:()=>applyScope('related')},t('seeAll'),pg('next',12))),
+          h('div',{className:'vpTools'},h('strong',null,t('projects')),
+            iconButton('find',t('search'),()=>edit('search'),searching),
+            iconButton('filters',t('filters'),()=>edit('filters'),mode==='filters'),
+            iconButton('add',t('make'),()=>edit('create'),creating)),
+          searching&&h('div',{className:'vpInput'},pg('find',14),h('input',{ref:search,placeholder:t('search'),'aria-label':t('search'),
+            disabled:pending,value:query,onChange:e=>{filter(e.target.value);foldResults(new Set())}}),
+            iconButton('x',query?t('clear'):t('close'),()=>{if(!query)return edit();filter('');search.current.focus()})),
+          creating&&h('form',{className:'vpCreate',onSubmit:e=>{e.preventDefault();addProject()}},
+            h('div',{className:'vpInput'},h('input',{ref:field,maxLength:48,value:name,placeholder:t('name'),'aria-label':t('name'),
+              disabled:pending,onChange:e=>{rename(e.target.value);warn('')}}),
+              h('button',{type:'submit',className:'vpIcon vpConfirm',disabled:pending||!name.trim(),title:t('create'),'aria-label':t('create')},pg('done')),
+              iconButton('x',t('cancel'),()=>edit())),
+            h('button',{type:'button',className:'vpFolder',disabled:pending,title:t('using'),onClick:useFolder},pg('folder',14),t('folder'))),
+          mode==='filters'?h('div',{className:'vpOptions'},Object.entries(filters).map(([id,label])=>
+            h('button',{key:id,type:'button',className:'vfAction','aria-pressed':scope===id,disabled:pending,onClick:()=>applyScope(id)},
+              h('span',null,label),scope===id&&pg('done',14)))):
+            scope!=='all'&&h('button',{type:'button',className:'vpChip',disabled:pending,title:t('reset'),onClick:()=>applyScope('all')},h('span',null,filters[scope]),pg('x',13)),
+          error&&h('div',{className:'vpError',role:'alert'},error),
+          message&&h('div',{className:'vpStatus',role:'status'},message),
+          visible.map(group),
+          !visible.length&&(!trimmed||hits)&&h('div',{className:'vpEmpty',role:'status'},filtered?t('none'):t('choose'),
+            filtered&&h('button',{type:'button',disabled:pending,onClick:()=>applyScope('all')},t('reset'))),
+          located&&h('span',{className:'vpAnnounce',role:'status'},located.row.project+' · '+located.row.title)))
+      return require('react-dom').createPortal(h('div',{className:'vpPanel vfPanel',tabIndex:-1,ref:dialog,role:'dialog','aria-modal':true,
+        'aria-label':t('pick'),'aria-busy':pending,'data-dsh-no-drag':'',onKeyDown:handleKey},browse),document.body)
     }
 
     function useViewDetails(){} // This build intentionally sends no ambient workbench summary.
@@ -3153,23 +3839,163 @@ function styleMap(tree){
     const cardLabels={
       zh:{
         tourReplay:"使用引导",
+        needMapTopic:'等待补充主题',needsInfo:'等待补充信息',cancelQuestion:'取消',cancelQuestionHint:'取消这次待补充的请求，保留已有内容',
+        tryAction:'试一试',tryHelp:'在这里能做什么？',tryPrompt:'这个工作台能帮我做什么？举两个我能直接试的例子。',
+        quoteShort:'引用',quoteDraft:'引用稿件',quoteFeedback:'引用反馈',quoteMap:'引用导图',quoteSchedule:'引用排期',
+        quoteCurrentDraft:'引用当前稿件',quoteCurrentFeedback:'引用当前反馈',quoteCurrentMap:'引用当前导图',quoteCurrentSchedule:'引用当前排期',
+        quoteLimit:'内容为空或太长，请框选一部分。',quoteChanged:'页面已切换，请重新引用。',quoteFailed:'暂时不能引用，请稍后再试。',
+        tour_name: "工作台引导",
+        tour_skip: "跳过",
+        tour_back: "上一步",
+        tour_finish: "完成",
+        tour_openTitle: "选一个工作台，打开试试",
+        tour_open: "打开",
+        tour_openBody: "进入工作台，直接开始用",
+        tour_pin: "置顶",
+        tour_pinBody: "固定在左侧栏，方便随时打开",
+        tour_pinOff: "在切换设置中开启侧栏置顶",
+        tour_star: "收藏",
+        tour_starBody: "存进「收藏」，以后再看",
+        tour_openBtn: "打开%s",
+        tour_none: "先选一个工作台",
+        tour_noneBody: "安装一个感兴趣的工作台，再点「使用引导」跟着试一遍。",
+        tour_switch: "从顶部切换工作台",
+        tour_fold: "点顶部的「%s」展开切换栏。切到别处，回来还能接着做。",
+        tour_icon: "点顶部图标，切换工作台或回到会话。切换时会保留进度。",
+        tour_expand: "展开切换栏",
+        tour_tabs: "在会话和工作台之间切换",
+        tour_tabBody: "点「会话」回到普通聊天，点标签切换工作台。「…」里还有更多，切换时会保留进度。",
+        tour_tabIcons: "左边的对话图标能回到会话，旁边是工作台。点「…」切换，进度会保留。",
+        tour_menuBody: "从列表中选工作台就能切换，也可以回到会话。切换时会保留进度。",
+        tour_toTalk: "看看工作台里的对话",
+        tour_bubble: "边操作，边问 AI",
+        tour_bubbleBody: "点右下角的气泡，在「%s」里就能直接提问。",
+        tour_stripBody: "点这里展开对话，留在「%s」里就能和 AI 一起做。",
+        tour_talk: "展开对话",
+        tour_tools: "怎么问 AI？",
+        tour_toolsBody: "点「试一试」选个示例。也可以点「引用」带上当前内容，再告诉 AI 想怎么改。",
+        tour_tryBody: "点「试一试」选个示例，看看这个工作台能帮你做什么。",
+        tour_plain: "在输入框说说你想做什么。对话和工作台可以一起看。",
+        tour_try: "试一试",
+        tour_toChat: "找到会话入口",
+        tour_return: "回到普通会话",
+        tour_returnBody: "点这里切回日常聊天。接下来，直接在会话里用工作台。",
+        tour_returnFold: "点顶部展开切换栏，再选「会话」。",
+        tour_returnBtn: "回到会话",
+        tour_chat: "聊天时也能用工作台",
+        tour_chatBody: "直接说想做什么，或输入 @ 选择工作台。试着让 AI 画一张导图。",
+        tour_chatOther: "直接说想做什么，或输入 @ 选择「%s」。发送后，可以从回复卡片打开工作台。",
+        tour_sample: "帮我画一张周末出游计划的思维导图",
+        tour_fill: "填入示例",
+        tour_offline: "直接说需求，或输入 @ 选择工作台。在「设置」里配置模型后就能发送。",
+        tour_keep: "直接说需求，或输入 @ 选择工作台。你原来的草稿会保留。",
+        tour_named: "已选好工作台",
+        tour_namedBody: "接着输入需求，发送后这条消息就会交给选中的工作台。",
+        tour_send: "确认后发送，生成导图",
+        tour_sendBody: "可以先改改这句话。生成导图后，点回复里的卡片就能继续编辑。",
+        tour_waiting: "留意会话里的导图卡片",
+        tour_waitingBody: "生成后点卡片，就能在思维导图里接着改。",
+        tour_missing: "还没看到导图卡片？",
+        tour_missingBody: "可以等回复，或输入 @ 选择思维导图再试一次。",
+        tour_result: "点卡片，接着编辑",
+        tour_resultBody: "点这张导图或「打开编辑」，就能回到工作台。",
+        tour_edit: "打开编辑",
         editTitle:'反馈箱 · 修改标题',applyTitle:'确认修改',savedTitle:'已更新标题',keepQuotes:'保留用户原话和处理记录',issueChanged:'标题已变化或反馈已移除，请重新选择。',openApp:'打开工作台',
         selectedIssue:'选中的反馈',list:'查看列表',here:'发送时打开',lastDoc:'最近使用',recentDoc:'最近编辑',openDoc:'打开编辑',missingDoc:'已移除或正在编辑，请回到工作台核对。',noDoc:'暂无文档',noDraft:'暂无草稿',drafts:'轻发 · 草稿',maps:'思维导图',moreDoc:'展开全部',lessDoc:'收起',article:'文章',idea:'想法',
         nodeTitle:'思维导图 · 修改节点',locate:'定位原图',replace:'替换节点',undo:'撤销',changedOk:'已保存到原图',
+        branchTitle:'思维导图 · 新增分支',branchSaved:'思维导图 · 已添加分支',add:'添加分支',
+        removeTitle:'思维导图 · 删除分支',removedTitle:'已删除分支',restoredTitle:'已恢复分支',cancelledTitle:'已取消删除',
+        nodeCount:'%d 个节点',outsideNodes:'包含框外的 %d 个子节点',linkedNodes:'同时移除 %d 条关联线',
+        removeHint:'原图尚未修改',confirmRemove:'确认删除',removalSaved:'已保存，继续编辑前可撤销',
+        removalMap:'请回到原图核对后再操作。',removalStale:'导图已变化或重新打开，请重新选取。',removalExpired:'导图已变化或重新打开，无法安全撤销。',
+        childHint:'在该节点下添加子节点',rootHint:'添加为一级分支',duplicateNode:'这里已有同名分支。',branchEdited:'分支已有新修改，已保留。',
         keepChildren:'只改名称，保留子节点和连线',single:'只修改这个节点的名称',working:'正在处理…',
         changed:'原节点已变化，请重新选中后再试。',otherMap:'请先点「定位原图」，核对节点后再操作。',
         invalid:'请确认节点名称，或稍后再试。',editing:'请先结束画布上的文字编辑。',unsaved:'未能确认保存，请在原图检查修改。',gone:'找不到这张导图了。',
+        captureMany:'反馈箱 · 新增 %d 条反馈',capturedMany:'反馈箱 · 已记录 %d 条',updatedMany:'反馈箱 · 已更新 %d 条',statusMany:'反馈箱 · 更新 %d 条反馈',
+        batchPreview:'预览',batchEdit:'编辑',batchText:'第 %d 条反馈',batchSample:'示例',batchAdd:'全部记到反馈箱',batchApply:'全部标为%s',
+        batchSeparate:'将分别保存为独立的反馈',batchCheck:'请核对要修改的反馈',batchStale:'反馈已变更，请重新核对。',batchSaved:'已保存到本机',batchFailure:'保存失败，请检查本机存储空间。',
         inbox:'反馈箱',recent:'最近反馈',pending:'待处理',active:'跟进中',resolved:'已解决',unresolved:'未解决',
         allRows:'查看全部 %d 条',empty:'还没有反馈',none:'暂时没有这类反馈',missing:'这条反馈已合并或删除，请查看列表。',failed:'暂时打不开反馈箱，请稍后再试。'
       },
       en:{
         tourReplay:"Take a tour",
+        needMapTopic:'Waiting for a topic',needsInfo:'Waiting for details',cancelQuestion:'Cancel',cancelQuestionHint:'Dismiss this follow-up and keep your content',
+        tryAction:'Try it',tryHelp:'What can I do here?',tryPrompt:'What can I do in this workbench? Give me two examples I can try.',
+        quoteShort:'Quote',quoteDraft:'Quote draft',quoteFeedback:'Quote feedback',quoteMap:'Quote map',quoteSchedule:'Quote schedule',
+        quoteCurrentDraft:'Quote current draft',quoteCurrentFeedback:'Quote current feedback',quoteCurrentMap:'Quote current map',quoteCurrentSchedule:'Quote current schedule',
+        quoteLimit:'The content is empty or too long. Select a section instead.',quoteChanged:'The page changed. Select the content again.',quoteFailed:'Could not add the quote. Please try again.',
+        tour_name: "Workbench tour",
+        tour_skip: "Skip",
+        tour_back: "Back",
+        tour_finish: "Finish",
+        tour_openTitle: "Open a workbench to get started",
+        tour_open: "Open",
+        tour_openBody: "Start working right away.",
+        tour_pin: "Pin",
+        tour_pinBody: "Keep it in the sidebar for quick access.",
+        tour_pinOff: "Enable sidebar pins in switch settings.",
+        tour_star: "Favorite",
+        tour_starBody: "Find it later under Favorites.",
+        tour_openBtn: "Open %s",
+        tour_none: "Pick a workbench",
+        tour_noneBody: "Install a workbench, then select Take a tour.",
+        tour_switch: "Switch at the top",
+        tour_fold: "Click %s at the top to switch. Your progress stays where you left it.",
+        tour_icon: "Click the top icon to switch workbenches or return to chat. Your progress is saved.",
+        tour_expand: "Show switcher",
+        tour_tabs: "Switch between chat and workbenches",
+        tour_tabBody: "Choose Chat or select a workbench. Find more under “…”. Your progress is saved.",
+        tour_tabIcons: "Select the chat icon on the left, a workbench icon, or “…” for more.",
+        tour_menuBody: "Select another workbench or return to chat. Your progress is saved.",
+        tour_toTalk: "Explore chat",
+        tour_bubble: "Ask AI as you work",
+        tour_bubbleBody: "Open the chat bubble to work with AI without leaving %s.",
+        tour_stripBody: "Expand chat to work with AI without leaving %s.",
+        tour_talk: "Open chat",
+        tour_tools: "Start with a question",
+        tour_toolsBody: "Pick a sample under Try it, or quote the current content and tell AI what to change.",
+        tour_tryBody: "Select Try it to see what this workbench can do.",
+        tour_plain: "Describe what you need in the chat box alongside your workbench.",
+        tour_try: "Try it",
+        tour_toChat: "Find Chat",
+        tour_return: "Return to chat",
+        tour_returnBody: "Select Chat. You can use workbenches there too.",
+        tour_returnFold: "Open the switcher at the top and select Chat.",
+        tour_returnBtn: "Return to chat",
+        tour_chat: "Use workbenches in any chat",
+        tour_chatBody: "Describe a task or type @ to pick a workbench. Try asking for a mind map.",
+        tour_chatOther: "Describe a task, or type @ and choose %s. Open the workbench from a reply card.",
+        tour_sample: "Create a mind map for a weekend trip",
+        tour_fill: "Fill in example",
+        tour_offline: "Describe your task or type @ to choose a workbench. Set up a model in Settings before sending.",
+        tour_keep: "Describe a task or type @ to choose a workbench. Your draft is preserved.",
+        tour_named: "Workbench selected",
+        tour_namedBody: "Add your request. Only this message will use the selected workbench.",
+        tour_send: "Send when you’re ready",
+        tour_sendBody: "Edit the message if you like. Open the resulting card to keep editing.",
+        tour_waiting: "Look for the mind map card",
+        tour_waitingBody: "When the card appears, open it to edit your map.",
+        tour_missing: "No card yet?",
+        tour_missingBody: "Wait for the reply, or type @ and select Mind Map to try again.",
+        tour_result: "Open the card to keep editing",
+        tour_resultBody: "Click the map or Open to edit it in the workbench.",
+        tour_edit: "Open to edit",
         editTitle:'Feedback · Rename',applyTitle:'Confirm change',savedTitle:'Title updated',keepQuotes:'Keeps original comments and notes',issueChanged:'The feedback changed. Select it again.',openApp:'Open workbench',
         selectedIssue:'Selected item',list:'View list',here:'Open when sent',lastDoc:'Last used',recentDoc:'Recently edited',openDoc:'Open to edit',missingDoc:'Unavailable. Check the workbench and retry.',noDoc:'No documents',noDraft:'No drafts',drafts:'Quick Post · Drafts',maps:'Mind maps',moreDoc:'Show more',lessDoc:'Show less',article:'Article',idea:'Idea',
         nodeTitle:'Mind map · Rename node',locate:'Locate node',replace:'Rename node',undo:'Undo',changedOk:'Saved in the original map',
+        branchTitle:'Mind map · New branch',branchSaved:'Mind map · Branch added',add:'Add branch',
+        removeTitle:'Mind map · Remove branches',removedTitle:'Branches removed',restoredTitle:'Branches restored',cancelledTitle:'Removal cancelled',
+        nodeCount:'%d nodes',outsideNodes:'Includes %d descendants outside your selection',linkedNodes:'Also removes %d connections',
+        removeHint:'No changes yet',confirmRemove:'Confirm removal',removalSaved:'Saved. Undo before editing further.',
+        removalMap:'Return to the original map to review this change.',removalStale:'Map changed or reopened. Select again.',removalExpired:'Map changed or reopened. Undo is unavailable.',
+        childHint:'Add a child to this node',rootHint:'Add a top-level branch',duplicateNode:'This branch already exists.',branchEdited:'This branch has changed. Your edits are safe.',
         keepChildren:'Keeps child nodes and connections',single:'Only this label changes',working:'Working…',
         changed:'This node changed. Select it again to retry.',otherMap:'Locate the original map and check the node first.',
         invalid:'Check the node name or try again later.',editing:'Finish editing on the canvas first.',unsaved:'Save unconfirmed. Check the original map.',gone:'Map no longer available.',
+        captureMany:'Feedback · Add %d items',capturedMany:'Feedback · %d added',updatedMany:'Feedback · %d updated',statusMany:'Feedback · Update %d items',
+        batchPreview:'Preview',batchEdit:'Edit',batchText:'Feedback %d',batchSample:'Sample',batchAdd:'Save all',batchApply:'Mark all as %s',
+        batchSeparate:'Each item will be saved separately',batchCheck:'Review the selected items',batchStale:'Feedback changed. Please check again.',batchSaved:'Saved locally',batchFailure:'Could not save. Check local storage.',
         inbox:'Feedback',recent:'Latest feedback',pending:'Pending',active:'In progress',resolved:'Resolved',unresolved:'Unresolved',
         allRows:'View all %d',empty:'No feedback yet',none:'No matching feedback',missing:'This item was merged or removed. Open the list to check.',failed:'Unable to open feedback. Try again.'
       }
@@ -3282,15 +4108,70 @@ return {draft,initial,storageKey}})()
         req.onerror=()=>reject(req.error)
       })
     }
-    function draftStamp(doc){
-      return JSON.stringify([doc.updated,doc.base,doc.over,doc.selected,doc.wxTitle,doc.redTitle,doc.dyTitle])
+    // Match the file picker in 轻发. Decode all files before opening the
+    // draft transaction, so a failed import never leaves a title-only draft.
+    async function messagePictures(snapshot,requested,signal){
+      const text=snapshot.request||''
+      if(/(?:不要|不用|别|不需要|无需|不加|不放|不插).{0,9}(?:图|照片)|纯文(?:字|本)|[只仅].{0,5}参考|(?:reference only|without (?:the )?(?:image|photo))/i.test(text))return []
+      const insert=/(?:插入|放入|加|附上|带上|配上|补上|放进|贴上).{0,10}(?:图片|张图|照片|截图|配图|附图|插图)|(?:图|照片).{0,12}(?:加到|加进|放入|放到|放进|插入|附上|配上|贴到|存入|存到|保存到|作为配图)|(?:加图|配图|插图|图文稿)/.test(text)
+      if(!insert&&!requested)return []
+      const files=snapshot.images||[]
+      if(!files.length||files.length!==snapshot.imageCount)throw Error('未收到本条消息的图片。请把图片和要求一起发送，尚未写入草稿。')
+      const ordinal=text.match(/第([一二三四五六七八九十\d]+)张/)
+      const index=ordinal&&({一:1,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10}[ordinal[1]]||Number(ordinal[1]))
+      const ambiguous=ordinal?(!files[index-1]||text.match(/第[一二三四五六七八九十\d]+张/g).length>1):
+        files.length>1&&/(?:一张|一个图片|这张图)/.test(text)
+      if(ambiguous)throw Error('请单独附上要添加的图片，或说明是第几张，尚未写入。')
+      const pics=[]
+      for(const file of index?[files[index-1]]:files){
+        signal.throwIfAborted()
+        if(!file||!/^image\/(jpeg|png|gif|webp)$/.test(file.type)||file.size>12*1024*1024)
+          throw Error('请使用每张不超过 12 MB 的 JPG、PNG、GIF 或 WebP 图片，尚未写入。')
+        const src=await new Promise((resolve,reject)=>{
+          const reader=new FileReader()
+          reader.onload=()=>resolve(reader.result)
+          reader.onerror=()=>reject(Error('图片读取失败，尚未写入。'))
+          reader.readAsDataURL(file)
+        })
+        const img=new Image()
+        img.src=src
+        try{await img.decode()}catch{throw Error('图片无法打开，请检查文件，尚未写入。')}
+        const ext=file.type.split('/')[1].replace('jpeg','jpg')
+        pics.push({file:'img-'+crypto.randomUUID().slice(0,8)+'.'+ext,src,width:img.naturalWidth,height:img.naturalHeight})
+      }
+      return pics
+    }
+    function appendPictures(doc,r){
+      const pics=r.payload.pics
+      if(!pics?.length)return
+      const base=doc.base
+      for(const pic of pics){
+        base.pics.push(pic)
+        if(doc.type==='article'){
+          const alt='图片 '+base.pics.length,src='images/'+pic.file
+          base.text+=(base.text?'\n\n':'')+'!['+alt+']('+src+')'
+          if(base.body!=null)base.body+='<p><img alt="'+alt+'" src="'+src+'"></p>'
+        }else doc.wxTextOnly=false
+      }
+      r.imageCount=pics.length
+    }
+
+    function draftStamp(doc,full=false){
+      // Image filenames are immutable within a revision. Keep the revision,
+      // filename and dimensions without duplicating the photo in every receipt.
+      const state=[doc.updated,doc.base,doc.over,doc.selected,doc.wxTitle,doc.redTitle,doc.dyTitle]
+      return JSON.stringify(state,full?null:(k,v)=>k==='src'&&typeof v==='string'&&v.startsWith('data:image/')?v.length:v)
+    }
+    function sameDraft(doc,stamp){
+      // The editor and receipts issued by earlier builds use the full revision.
+      return draftStamp(doc)===stamp||Boolean(stamp?.includes('"src":"data:image/')&&draftStamp(doc,true)===stamp)
     }
     function editQingfa(state,r,undo,cold){
       const found=state.docs.find(d=>d.id===r.id)
       if(r.dest)return changeDraft(state,r,undo,found)
       if(undo){
         if(!found)throw Error('草稿已移除')
-        if(draftStamp(found)!==r.stamp)throw Error('这篇草稿有了新修改，已保留')
+        if(!sameDraft(found,r.stamp))throw Error('这篇草稿有了新修改，已保留')
         const docs=state.docs.filter(d=>d!==found)
         if(!docs.length)throw Error('请在轻发里管理最后一篇草稿')
         const recent={...state.recent}
@@ -3303,6 +4184,7 @@ return {draft,initial,storageKey}})()
       doc.id=r.id
       doc.base.title=r.payload.title.trim()
       doc.base.text=r.payload.body.trim()
+      appendPictures(doc,r)
       doc.updated=Math.max(doc.updated,...state.docs.map(d=>d.updated+1))
       r.stamp=draftStamp(doc)
       const next={...state,docs:[doc,...state.docs]}
@@ -3444,6 +4326,10 @@ return {draft,initial,storageKey}})()
             service.receipts=new Map()
       service.writer={last:new Map(),modal:null}
       service.questions=new Map()
+      ctx.effect(()=>()=>{
+        for(const q of service.questions.values())clearTimeout(q.timer)
+        service.questions.clear()
+      },'workbenches: clear pending questions')
       ctx.slots.inject('conversation.chat.turnTail',()=>ctx.slots.register({
         name:'conversation.chat.turnTail',id:'qingfa-save-answer',order:25,inject:sid=>({service,sid,store})
       },WritingTail))
@@ -3549,60 +4435,94 @@ return {draft,initial,storageKey}})()
         channel.postMessage({type:'quote'},[port2])
       })
     }
-    function TryDesk({service,sid,active}){
-      const id=active.id
-      const root=React.useRef(null)
-      const [open,set]=React.useState(false),[error,warn]=React.useState('')
-      const examples=deskProfiles.get(id)?.examples||[]
-      React.useEffect(()=>{
-        if(!open)return
-        const close=e=>{if(!root.current?.contains(e.target))set(false)}
-        const esc=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();set(false);root.current?.firstChild?.focus()}}
-        document.addEventListener('pointerdown',close,true)
-        window.addEventListener('keydown',esc,true)
-        window.addEventListener('blur',close)
-        return ()=>{document.removeEventListener('pointerdown',close,true);window.removeEventListener('keydown',esc,true);window.removeEventListener('blur',close)}
-      },[open])
-      const title=id===mindId?'引用当前导图':id===fbId?'引用当前反馈':extensions.get(id)?.quoteLabel||''
+    // History retains the formatted quote, not the editor's summary. Recover
+    // only built-in source headings, never the currently active workbench.
+    const quoteSources=[
+      {id:qfId,name:'轻发',key:'Draft'},{id:fbId,name:'反馈箱',key:'Feedback'},
+      {id:mindId,name:'思维导图',key:'Map'},{id:'local:lime-room',name:'留座',key:'Schedule'}
+    ]
+    function workbenchQuoteSource(text,summary){
+      if(typeof text!=='string')return
+      const header=text.match(/^【([^·\n】]+) · ([^\n】]+)】\n/)
+      const name=header?.[1]||summary?.title?.split(' · ')[0]
+      const source=quoteSources.find(row=>row.name===name)
+      if(!source)return
+      const {id,key}=source
+      const heading=header?.[2]||summary?.title?.slice(name.length+3)
+      const selected=id===qfId&&/ · 选文 \d+$/.test(heading)
+      if(selected){
+        if(!summary||summary.title!==name+' · '+heading.replace(/ · 选文 \d+$/,'')||
+           summary.detail&&summary.detail!==summary.body)return
+      }else{
+        const valid=id===qfId&&/^第 [1-9]\d* 段$/.test(heading)||
+          Object.values(cardLabels).some(labels=>labels['quoteCurrent'+key]?.replace(/^(引用|Quote )/,'')===heading)
+        if(!valid||(!header&&id!==qfId))return
+        const title=name+' · '+heading
+        if(summary&&summary.title!==title)return
+        if(!summary)summary={title,body:text.slice(header[0].length)}
+      }
+      return {id,icon:h(WorkbenchIcon,{entry:{id,title:name},size:15}),
+        summary:{title:summary.title,label:name,body:summary.body}}
+    }
+    function DeskActions({service,sid,active}){
+      const id=active.id,t=useCardLabels(service)
+      const [open,setOpen]=React.useState(false),[error,warn]=React.useState('')
+      const [reading,setReading]=React.useState(false)
+      const anchor=React.useRef(null)
+      const making=id===makerId?studioRead().projects.find(p=>p.id===service.studioChoice):null
+      const examples=making?[{label:both('试填一条','Try an entry'),prompt:'帮我试填一条，'+making.spec.fields[0].label+'是'},
+        {label:both('调整字段','Edit fields'),prompt:making.tip||'我还想记录'}]:deskProfiles.get(id)?.examples||[]
+      const options=[{label:t('tryHelp'),prompt:t('tryPrompt')},...examples]
+      const name=quoteSources.find(row=>row.id===id)?.key
+      const title=name?t('quoteCurrent'+name):extensions.get(id)?.quoteLabel||''
+      const label=name?t('quote'+name):title
       async function quote(){
-        warn('');set(false)
+        if(reading)return
+        warn('');setOpen(false)
+        if(id===qfId){
+          warn(quoteDraft(service,sid,localEditor()?.bindDraft(),0))
+          return
+        }
+        setReading(true)
         try{
           const text=await readDeskQuote(id,service)
-          if(!text?.trim()||text.length>8000)throw Error('内容为空或太长，请框选一部分。')
-          if(service.state.active!==id||service.currentSession()!==sid||!enabled(service,sid,id))throw Error('页面已切换，请重新引用。')
-          const heading=active.title+' · '+title.slice(2)
+          if(!anchor.current)return
+          if(!text?.trim()||text.length>8000)throw Error(t('quoteLimit'))
+          if(service.state.active!==id||service.currentSession()!==sid||!enabled(service,sid,id))throw Error(t('quoteChanged'))
+          const heading=active.title+' · '+title.replace(/^(引用|Quote )/,'')
           const input=noteInput(service,sid)
-          const summary={label:'引用',title:heading,body:text}
-          if(!input?.insertQuote('【'+heading+'】\n'+text,summary))throw Error('暂时不能引用，请稍后再试。')
+          const summary={label:t('quoteShort'),title:heading,body:text}
+          if(!input?.insertQuote('【'+heading+'】\n'+text,summary))throw Error(t('quoteFailed'))
           input.focus()
-        }catch(e){warn(e.message)}
+        }catch(e){if(anchor.current)warn(e.message)}
+        finally{if(anchor.current)setReading(false)}
       }
-      const options=[{label:'在这里能做什么？',prompt:'这个工作台能帮我做什么？举两个我能直接试的例子。'},...examples]
+      const select=index=>{
+        setOpen(false)
+        warn(putExample(service,sid,id,options[index].prompt))
+      }
       return h(React.Fragment,null,
-        title&&h('button',{type:'button',className:'vlTarget dirQuote','aria-label':title,onClick:quote,title:'只把当前内容放进输入框，发送前可以移除'},noteIcon('quote',14),title),
-        h('div',{className:'tryDesk',ref:root},
-          h('button',{type:'button',className:'vlTarget tryButton','aria-label':'试一试',title:'试一试','aria-expanded':open,onClick:()=>{warn('');set(!open)}},
-            areaGlyph('M4 12l7-2 2-7 2 7 6 2-6 2-2 7-2-7zM4 3v5M1.5 5.5h5',14),'试一试'),
-          open&&h('div',{className:'tryMenu',role:'group','aria-label':'试一试'},
-            h('div',null,active.title,h('span',null,'点选填入，发送前可改')),
-            ...options.map(({label,prompt},i)=>h('button',{key:i,type:'button','data-starter':i,title:prompt,onClick:()=>{
-              const issue=putExample(service,sid,id,prompt);set(false);warn(issue)
-            }},label,areaGlyph('M6 6l12 12M7 18h11V7',14)))),
-          error&&h('button',{className:'tryProblem',role:'alert',type:'button',onClick:()=>warn('')},error)))
+        title?h(Tooltip,{label:active.title+' · '+title,side:'top',portal:true},
+          h('button',{type:'button',className:'vlTarget dirQuote','aria-label':title,'aria-busy':reading,disabled:reading,onClick:quote},
+            h(WorkbenchIcon,{entry:active,size:15}),
+            h('span',{className:'quoteFull'},label),h('span',{className:'quoteBrief'},t('quoteShort')))):
+          h(TalkBadge,{service,entry:active}),
+        h('div',{className:'tryDesk',ref:anchor},
+          h(Menu,{open,onClose:()=>setOpen(false),align:'end',side:'top',portal:true,autoFocus:true,
+            listClassName:'dshWbTryMenu',onSelect:select,
+            items:options.map(({label,prompt},i)=>({id:String(i),label:h('span',{'data-starter':i,title:prompt},label)})),
+            anchor:h('button',{type:'button',className:'vlTarget tryButton','aria-label':t('tryAction'),title:t('tryAction'),
+              'aria-haspopup':'menu','aria-expanded':open,onClick:()=>{warn('');setOpen(v=>!v)}},
+              areaGlyph('M13 4.5c1.3 6 2 6.7 8 8-6 1.3-6.7 2-8 8-1.3-6-2-6.7-8-8 6-1.3 6.7-2 8-8ZM5 2v6M2 5h6',16),
+              h('span',null,t('tryAction')))})),
+        error&&h(Toast,{text:error,anchor:anchor.current,onDone:()=>warn('')}))
     }
 
-    function SmartTrigger({service,sid,active,quote,error}){
+    function SmartTrigger({service,sid}){
       const store=editHandles.get(service)
       React.useSyncExternalStore(store.subscribe,store.snapshot)
       const details=service.writer.modal
-      return h(React.Fragment,null,
-        
-        details?.sid===sid&&duoAllows(service,sid,qfId)&&h(WritingDialog,{service,sid,key:details.key,details}),
-        quote&&h('button',{type:'button',className:'vlTarget dirQuote','aria-label':both('引用当前稿件','Quote draft'),
-          title:both('将整篇稿件放进输入框，发送前可移除','Add this draft before sending'),onClick:quote},
-          noteIcon('quote',14),both('引用当前稿件','Quote draft')),
-        active&&enabled(service,sid,active.id)&&h(TryDesk,{service,sid,active}),
-        error&&h('span',{role:'alert'},error))
+      return details?.sid===sid&&duoAllows(service,sid,qfId)&&h(WritingDialog,{service,sid,key:details.key,details})
     }
 
     // The session panel only manages shortcuts. Values never enter model input.
@@ -3739,7 +4659,7 @@ return {draft,initial,storageKey}})()
         if(!r.id||seen.has(r.id))return []
         seen.add(r.id)
         const updated=new Date(r.created).toLocaleTimeString('zh-CN',{hour12:false})
-        const dest=useTarget({id:r.id,title:r.title,kind:r.kind,empty:!r.preview,stamp:r.stamp},material)
+        const dest=useTarget({id:r.id,title:r.title,kind:r.kind,empty:!r.preview&&!r.imageCount,stamp:r.stamp},material)
         return dest?[{...dest,option:r.title+' · '+updated}]:[]
       })
     }
@@ -3747,24 +4667,27 @@ return {draft,initial,storageKey}})()
     function destination(service,sid){
       const recent=myReceipts(service,sid)[0]
       const local=inbox()
-      if(service.state.active===qfId&&service.currentSession()===sid&&!(recent?.from&&recent.from===local?.current&&!recent.preview)){
+      if(service.state.active===qfId&&service.currentSession()===sid&&!(recent?.from&&recent.from===local?.current&&!recent.preview&&!recent.imageCount)){
         const visible=local?.target()
         if(visible)return visible
         return
       }
-      if(recent)return {id:recent.id,title:recent.title,kind:recent.kind,empty:!recent.preview,stamp:recent.stamp}
+      if(recent)return {id:recent.id,title:recent.title,kind:recent.kind,empty:!recent.preview&&!recent.imageCount,stamp:recent.stamp}
     }
     function changeDraft(state,r,undo,found){
       if(!found)throw Error('找不到这篇草稿，请另存为新稿')
-      if(draftStamp(found)!==(undo?r.stamp:r.dest.stamp))throw Error('草稿有新修改，已保留。请查看原稿或另存为新稿')
+      if(!sameDraft(found,undo?r.stamp:r.dest.stamp))throw Error('草稿有新修改，已保留。请查看原稿或另存为新稿')
       if(undo){
         if(!r.before)throw Error('没有可恢复的版本')
         return {...state,docs:state.docs.map(d=>d===found?r.before:d)}
       }
       const doc=structuredClone(found),v=doc.base
       const {title,body}=r.payload
-      if(!body.trim())throw Error('正文为空，未修改原稿')
-      if(r.dest.mode==='fill'){
+      if(r.dest.mode==='images'){
+        if(!r.payload.pics?.length)throw Error('没有可添加的图片')
+        appendPictures(doc,r)
+      }else if(!body.trim())throw Error('正文为空，未修改原稿')
+      else if(r.dest.mode==='fill'){
         if(v.text.trim()||v.pics?.length||v.body?.trim()||Object.keys(doc.over).length)throw Error('草稿已有内容，请先查看')
         if(!v.title.trim())v.title=title
         v.text=body
@@ -3788,7 +4711,7 @@ return {draft,initial,storageKey}})()
       r.before=found
       r.kind=doc.type
       r.title=v.title.trim()||v.text.slice(0,22)
-      r.preview=v.text.slice(0,160)
+      r.preview=r.dest.mode==='images'?'':v.text.slice(0,160)
       r.stamp=draftStamp(doc)
       delete r.dest.stamp
       delete r.dest.quote
@@ -3833,6 +4756,7 @@ return {draft,initial,storageKey}})()
     function rememberTalk(service,sid,rpc,action,signal){
       if(!action||signal?.aborted)return
       if(action.kind==='ask')clearQuestion(service,sid)
+      else clearQuestion(service,sid,rpc)
       const key=talkKey(sid,rpc)
       if(talkCache.size>=256)talkCache.delete(talkCache.keys().next().value)
       talkCache.set(key,action)
@@ -3848,12 +4772,27 @@ return {draft,initial,storageKey}})()
       return workbenchPreference.getSnapshot()&&!service.desks.quiet[sid]&&service.state.added.includes(desk)&&duoAllows(service,sid,desk)
     }
 
-    function TalkBadge({service,entry,waiting,sid}){
+    function QuestionHint({service,sid,rpc,task}){
+      const t=useCardLabels(service)
+      const pending=service.questions.get(sid)
+      if(!pending||pending.rpc!==rpc||pending.desk!==task.desk||service.state.active)return null
+      const entry=service.catalog.get(pending.desk)
       if(!entry)return null
-      const title=waiting?'继续补充 · '+entry.title:'当前工作台 · '+entry.title
+      const hint=task.missing==='topic'?t('needMapTopic'):t('needsInfo')
+      return h('div',{className:'wbQuestion','data-wb-question':task.name},
+        h(WorkbenchIcon,{entry,size:15}),h('span',null,entry.title+' · '+hint),
+        h('button',{type:'button',title:t('cancelQuestionHint'),'data-dismiss-question':'',
+          onClick:()=>{
+            if(service.currentSession()!==sid||service.questions.get(sid)!==pending)return
+            clearQuestion(service,sid,rpc)
+            noteInput(service,sid)?.focus()
+          }},t('cancelQuestion')))
+    }
+    function TalkBadge({service,entry}){
+      if(!entry)return null
+      const title='当前工作台 · '+entry.title
       return h('span',{className:'duoBadge',title,'aria-label':title},
-        h(WorkbenchIcon,{entry,size:15}),entry.title,
-        waiting&&h('button',{type:'button',className:'duoCancel',onClick:()=>clearQuestion(service,sid,waiting.rpc),title:'取消录入','aria-label':'取消录入'},fbSvg('close',13)))
+        h(WorkbenchIcon,{entry,size:15}),entry.title)
     }
     function TalkResult({service,sid,rpc,task,request,origin}){
       const [error,warn]=React.useState('')
@@ -3885,6 +4824,82 @@ return {draft,initial,storageKey}})()
 
       return null
     }
+    function FeedbackBatch({service,sid,task,origin}){
+      const t=useCardLabels(service)
+      const capture=task.kind==='batchCapture',rows=task.rows
+      const [db,set]=React.useState(loadInbox),[error,warn]=React.useState('')
+      const [drafts,change]=React.useState(()=>capture?rows.map(r=>feedbackDraft(r.raw,r.sample)):[])
+      const [editing,edit]=React.useState(false)
+      React.useEffect(()=>{
+        const sync=()=>set(loadInbox())
+        window.addEventListener('duo-inbox',sync)
+        return ()=>window.removeEventListener('duo-inbox',sync)
+      },[])
+      const tag=i=>origin+':feedback:'+i
+      function state(current){
+        if(capture){
+          const saved=rows.map((_,i)=>current.items.find(item=>item.quotes.some(q=>q.origin===tag(i))))
+          const applied=saved.every(Boolean)
+          return {saved,applied,ready:!saved.some(Boolean),undo:applied&&saved.every(pristineFeedback)}
+        }
+        const byId=new Map(current.items.map(i=>[i.id,i]))
+        const saved=rows.map(row=>byId.get(row.id))
+        const same=saved.every((item,i)=>item&&item.title===rows[i].title&&item.quotes.length===rows[i].size)
+        const applied=same&&saved.every(item=>item.lastStatus===origin&&item.state===task.after)
+        return {saved,applied,undo:applied,ready:same&&saved.every((item,i)=>item.state===rows[i].before&&item.lastStatus===rows[i].marker)}
+      }
+      const current=state(db)
+      const invalid=drafts.some(d=>!d.text.trim()||d.text.length>6000)
+      function commit(undo){
+        if(service.currentSession()!==sid||!enabled(service,sid,fbId)||!duoAllows(service,sid,fbId))return
+        try{
+          // Recheck every row before the single storage write. An older card
+          // can never undo a later edit to one of the affected records.
+          const fresh=loadInbox(),check=state(fresh)
+          if(undo?!check.undo:!check.ready||invalid){set(fresh);return}
+          let items,selected=fresh.selected
+          if(capture){
+            if(undo){
+              items=fresh.items.filter(item=>!check.saved.includes(item))
+              if(check.saved.some(item=>item.id===selected))selected=items[0]?.id??null
+            }else{
+              const added=drafts.map((draft,i)=>newFeedback(draft,tag(i)))
+              items=[...added,...fresh.items];selected=added[0].id
+            }
+          }else{
+            const changes=new Map(rows.map(row=>[row.id,row]))
+            items=fresh.items.map(item=>{
+              const row=changes.get(item.id)
+              return row?{...item,state:undo?row.before:task.after,lastStatus:undo?row.marker:origin}:item
+            })
+          }
+          inboxSync({...fresh,items,selected},capture&&!undo)
+          if(!undo){service.desks.link(fbId,sid);service.desks.save();service.publish()}
+          edit(false);warn('')
+        }catch{warn(t('batchFailure'))}
+      }
+      const labels=['pending','active','resolved'].map(k=>t(k))
+      const title=t(capture?current.applied?'capturedMany':'captureMany':current.applied?'updatedMany':'statusMany').replace('%d',rows.length)
+      const action=current.applied?'revert':capture?'add':'status'
+      const update=(i,text)=>change(ds=>ds.map((d,k)=>k===i?{...d,text}:d))
+      return h('section',{className:'vaSuggestion wbBatch','data-batch':task.kind,'data-status':current.applied?'saved':current.ready?'ask':'stale'},
+        h('div',{className:'vaMeta'},h(WorkbenchIcon,{entry:service.catalog.get(fbId),size:16}),h('span',null,title),
+          capture&&current.ready&&h('button',{type:'button','data-inbox':'edit',onClick:()=>edit(!editing)},t(editing?'batchPreview':'batchEdit'))),
+        h('ol',null,rows.map((row,i)=>{
+          const quote=capture&&current.saved[i]?.quotes.find(q=>q.origin===tag(i))
+          return h('li',{key:i},h('span',null,i+1),
+            capture&&editing&&current.ready?h('textarea',{rows:2,maxLength:6000,'aria-label':t('batchText').replace('%d',i+1),
+              value:drafts[i].text,onChange:e=>update(i,e.target.value),onKeyDown:e=>e.stopPropagation()}):
+              h('div',null,capture?(quote?.text||drafts[i].text):row.title),
+            !capture?h('small',null,current.applied?labels[task.after]:labels[row.before]+' → '+labels[task.after]):
+              row.sample&&h('small',null,t('batchSample')))
+        })),
+        h('div',{className:'vaFooter'},h('div',{className:'vaState',role:'status'},
+          error||(!current.ready&&!current.applied?t('batchStale'):current.applied?t('batchSaved'):t(capture?'batchSeparate':'batchCheck'))),
+          (current.ready||current.undo)&&h('button',{type:'button',className:current.ready?'vaPrimary':'','data-inbox':action,disabled:current.ready&&invalid,
+            onClick:()=>commit(current.applied)},current.applied?t('undo'):capture?t('batchAdd'):t('batchApply').replace('%s',labels[task.after]))))
+    }
+
     function TalkStatus({task,origin,service,valid,sid}){
       const [store,set]=React.useState(loadInbox),[error,warn]=React.useState('')
       React.useEffect(()=>{
@@ -4038,8 +5053,9 @@ return {draft,initial,storageKey}})()
       },[data,seq,task,service.state.active])
       React.useLayoutEffect(()=>{
         const cache=service.writer.last
-        if(data&&(cache.get(sid)?.seq??-1)<=seq)cache.set(sid,{seq,material})
-      },[service,sid,seq,material,data])
+        if(data&&(cache.get(sid)?.seq??-1)<=seq)cache.set(sid,{seq,material,
+          inboxFilter:task?.kind==='counts'&&!task.selected?task.filter:undefined})
+      },[service,sid,seq,material,data,task])
       if(data&&workbenchPreference.getSnapshot()&&!service.desks.quiet[sid]){
         const [messageId,,request,,rpc]=JSON.parse(data)
         if(task)return h(CapabilityCard,{key:rpc,service,sid,rpc,task,request,store,origin:sid+':'+(messageId||seq)})
@@ -4080,13 +5096,14 @@ return {draft,initial,storageKey}})()
       const [error,warn]=React.useState(''),[busy,set]=React.useState(false)
       if(r.alias)r=service.receipts.get(r.alias)||r
       const ask=r.status==='ask',saved=r.status==='saved'
+      const addImages=r.dest?.mode==='images'
       const next=saved&&myReceipts(service,sid).find(k=>k.id===r.id&&k.created>r.created)
       const act=op=>async()=>{
         if(busy)return
         set(true);warn('')
         try{
           if(op==='show')await showReceipt(service,r)
-          else if(op==='choose')openWriting(service,sid,{r,dest:r.dest,material:r.origin?r:null})
+          else if(op==='choose'&&!addImages)openWriting(service,sid,{r,dest:r.dest,material:r.origin?r:null})
           else await commitDraft(service,r,op)
         }catch(e){warn(e.message)}
         finally{set(false)}
@@ -4097,9 +5114,10 @@ return {draft,initial,storageKey}})()
       const via=r.source&&service.catalog.get(deskByKind(r.source))
       return h('section',{className:'smReceipt wrReceipt'+(small?' wrSmall':''),'data-status':r.status,'data-target':'qf'},
         h('header',null,via&&h('span',{className:'dirFrom'},h(WorkbenchIcon,{entry:via,size:15}),via.title,' → '),qfLogo(service),h('span',null,caption),
-          ask&&button('取消','cancel'),ask&&button(r.blank?'新建草稿':'选择写入方式','choose'),
+          ask&&button('取消','cancel'),ask&&button(addImages?both('添加图片','Add images'):r.blank?'新建草稿':'选择写入方式','choose'),
           saved&&!next&&button('撤销','undo'),saved&&button('查看','show')),
         title&&(saved||ask)&&!small&&h('div',{className:'smCopy'},h('strong',null,title),
+          !next&&r.imageCount>0&&h('p',{'data-pictures':r.imageCount},both((ask?'待添加 ':addImages?'已添加 ':'含 ')+r.imageCount+' 张图片',r.imageCount+(r.imageCount===1?' image':' images'))),
           !next&&!r.origin&&r.preview&&h('p',null,r.preview)),
         (error||r.error)&&h('aside',{role:'status'},error||r.error))
     }
@@ -4197,9 +5215,9 @@ return {draft,initial,storageKey}})()
         inject:sessionId=>({service,sessionId,hero:true})
       },ViewBadge))
       ctx.effect(()=>()=>{pending.clear();muted.clear();latest.clear()},'workbench requests: release local bindings')
-      ctx.on('conversation/request-prepared',async({sessionId,requestId,signal,userText,referenceMarks,onDeskAccepted})=>{
+      ctx.on('conversation/request-prepared',async({sessionId,requestId,signal,userText,referenceMarks,imageIds,onDeskAccepted})=>{
         const id=service.state.active
-        if(!id)service.guideTurn?.(sessionId,requestId)
+        if(!id)service.guideTurn?.(sessionId,requestId,userText)
         // A reference counts only after DSH accepts the submission. Typing,
         // opening, removing a reference and cancelling the turn count as no use.
         const sources=new Set((referenceMarks||[]).map(mark=>annotationPositions.get(mark)?.desk).filter(Boolean))
@@ -4222,7 +5240,7 @@ return {draft,initial,storageKey}})()
           }
         }
         latest.delete(sessionId)
-        await registerCapabilities(service,sessionId,requestId,userText,view,signal,referenceMarks)
+        await registerCapabilities(service,sessionId,requestId,userText,view,signal,referenceMarks,imageIds)
         service.turns.pins.delete(sessionId)
         service.publish()
         if(entry){
@@ -4254,7 +5272,9 @@ return {draft,initial,storageKey}})()
       const direct=optional?.send&&composerEmpty(input)&&optional.preview===row.text&&
         service.turns.latest.get(sid)===optional.entry.ticket
       const title=n?'轻发 · 第 '+n+' 段':'轻发 · 当前稿件'
-      const ref=row.handle?asQuote(row,'',t):{text:row.text,summary:{label:t('text'),title,body:row.text}}
+      // Article text has no replacement handle. Keep the source in the
+      // same plain heading as other read-only quotes for history replay.
+      const ref=row.handle?asQuote(row,'',t):{text:'【'+title+'】\n'+row.text,summary:{label:t('text'),title,body:row.text}}
       if(!input||!input.insertQuote(ref.text,ref.summary))return both('暂时无法插入，请稍后重试','Try again shortly.')
       if(row.handle)useAdoptionKey(service,sid,ref.summary,service.catalog.get(qfId),row)
       if(optional){
@@ -4275,50 +5295,35 @@ return {draft,initial,storageKey}})()
     function LinkedDock(props){
       const {conversationPhase}=require('@deepseek-ai/dsh-client-ui-conversation/client')
       const blank=props.useConversation(c=>conversationPhase(props.session,c)==='blank')
-      if(blank&&planIds.includes(props.service.state.active))return null
+      if(blank&&(planIds.includes(props.service.state.active)||studioContext(props.service,props.sessionId)))return null
       return h(ViewBadge,props)
     }
-    function TurnScope({active,service,sessionId,currentProject,hero}){
-      const [el,set]=React.useState(null),[error,warn]=React.useState('')
-      const [preview,show]=React.useState('')
-      const key=scopeId(sessionId,active.id),muted=service.turns.muted
-      const on=!service.desks.quiet[sessionId],isQf=active.id===qfId
+    function TurnScope({active,service,sessionId,currentProject,hero,renderFactorySlot}){
+      const isQf=active.id===qfId
       React.useLayoutEffect(()=>{
         if(!isQf)return
         const frame=document.querySelector('.paContent:not([hidden]) .vQingfa iframe')
         if(!frame)return
-        const sync=e=>{
-          const info=localEditor()?.describe()
-          show(info?.preview?info.preview+(info.solo?both(' 独立稿',' version'):both(' 预览',' preview')):'')
-          // Never notify the Markdown subtree during the composer's mount.
-          if(e?.type==='dsh-draft-view')editHandles.get(service)?.update()
-        }
+        const sync=()=>editHandles.get(service)?.update()
         let current
         const watch=()=>{
           current?.removeEventListener('dsh-draft-view',sync)
           current=frame.contentDocument
           current?.addEventListener('dsh-draft-view',sync)
-          current?.addEventListener('dsh-writing-ready',sync,{once:true})
-          sync()
         }
         watch()
         frame.addEventListener('load',watch)
         return ()=>{
           current?.removeEventListener('dsh-draft-view',sync)
-          current?.removeEventListener('dsh-writing-ready',sync)
           frame.removeEventListener('load',watch)
         }
       },[isQf])
 
-      const quote=()=>{
-        const issue=quoteDraft(service,sessionId,localEditor()?.bindDraft(),0)
-        warn(issue)
-        if(!issue)set(null)
-      }
       return h('div',{className:hero?'vlInline vlScope':'vPrivacy vlScope'},
-        !hero&&currentProject&&h('span',{className:'vpCurrent',title:currentProject.path},pg('folder',14),h('span',null,projectTitle(currentProject))),
-        on&&h(TalkBadge,{service,entry:active}),
-        h(SmartTrigger,{service,sid:sessionId,active,hero,preview,quote:isQf?quote:null,error}))
+        !hero&&currentProject&&h(PickerWorkspace,{service,workspace:currentProject,sessionId,renderFactorySlot}),
+        enabled(service,sessionId,active.id)?h(DeskActions,{service,sid:sessionId,active}):
+          !service.desks.quiet[sessionId]&&h(TalkBadge,{service,entry:active}),
+        h(SmartTrigger,{service,sid:sessionId}))
     }
 
 
@@ -4412,7 +5417,63 @@ return {draft,initial,storageKey}})()
           ready&&!streaming&&valid&&(!created||seen)&&h('button',{type:'button',className:seen?'vlBack':'vaPrimary','data-link':kind,onClick:view},action)))
     }
 
-    function ViewBadge({service,sessionId,hero=false}){
+    // Use the same picker and directory flow as the native blank composer.
+    // Existing conversations stay in their own workspace, including drafts.
+    function PickerWorkspace({service,workspace,sessionId,renderFactorySlot}){
+      const anchorRef=React.useRef(null),[open,setOpen]=React.useState(false)
+      const owner=service.state.active,ds=service.desks
+      const label=service.ctx.locale.bind(projectNS)('chooseWorkspace')+' · '+projectTitle(workspace)
+      const current=()=>anchorRef.current?.isConnected&&!service.disposed&&service.state.active===owner&&
+        service.currentSession()===sessionId&&ds.expanded.has(owner)&&workbenchPreference.getSnapshot()
+      const onClose=React.useCallback(()=>setOpen(false),[])
+      const onPick=id=>{
+        onClose()
+        if(!current()||id===workspace.workspaceId||ds.creating)return
+        service.run((async()=>{
+          await service.showWorkspace(id,owner)
+          if(!current())return
+          ds.chatFolders.delete(id)
+          await ds.fresh(owner,id)
+        })())
+      }
+      return h(React.Fragment,null,
+        h('button',{type:'button',ref:anchorRef,className:'vpCurrent',title:label,'aria-label':label,'aria-haspopup':'menu',
+          'aria-expanded':open,onClick:()=>setOpen(v=>!v)},
+          pg('opened',16),h('span',null,projectTitle(workspace)),areaGlyph('M6 9l6 6 6-6',13)),
+        renderFactorySlot('workspace.picker',{open,anchorRef,selectedId:workspace.workspaceId,onPick,onClose}))
+    }
+    function studioContext(service,sid){
+      if(!sid||service.currentSession()!==sid)return
+      const ds=service.desks
+      const id=service.state.active===makerId?ds.last[makerId]===sid&&service.studioChoice:
+        !service.state.active&&!ds.docked.get(sid)?.current&&ds.studioFull[sid]
+      if(!personal(id)||!enabled(service,sid,makerId))return
+      return studioRead().projects.find(p=>p.id===id&&p.spec)
+    }
+    function StudioReturn({service,sid,project,hero}){
+      const ds=service.desks,entry=service.catalog.get(makerId)
+      const title=both('回到工坊','Back to Studio')+' · '+project.spec.name
+      const resume=async()=>{
+        // A full-height conversation can fit on one screen but overflow the
+        // restored window. Follow the end only if it was already in view.
+        const viewport=()=>document.querySelector('.dshWbConversation [data-conversation-scroll]')
+        const before=viewport()
+        const follow=before&&before.scrollHeight-before.scrollTop-before.clientHeight<8
+        await service.open(makerId,sid,{design:project.id})
+        if(follow)requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          if(service.disposed||service.state.active!==makerId||service.currentSession()!==sid||service.studioChoice!==project.id)return
+          const after=viewport()
+          if(after)after.scrollTop=after.scrollHeight
+        }))
+      }
+      return h('div',{className:(hero?'vlInline':'vPrivacy')+' studioReturn'},
+        h('button',{type:'button',className:'studioBack',title,'aria-label':title,
+          onClick:()=>service.run(resume())},
+          h(WorkbenchIcon,{entry,size:15}),h('span',null,title),areaGlyph('M5 16 16 5M7 5h9v9',13)),
+        h('button',{type:'button',title:both('停止在本会话中修改这份草稿','Stop editing this draft here'),
+          'aria-label':both('取消关联草稿','Detach draft'),onClick:()=>{delete ds.studioFull[sid];ds.save();service.publish()}},pg('x',13)))
+    }
+    function ViewBadge({service,sessionId,hero=false,renderFactorySlot}){
       const {state,ready}=useWorkbench(service)
       const t=useVirtualLabels(service)
       if(!ready||!workbenchPreference.getSnapshot())return null
@@ -4420,16 +5481,15 @@ return {draft,initial,storageKey}})()
         const active=service.catalog.get(state.active)
         if(!active||!service.desks.expanded.has(state.active))return null
         const currentProject=service.workspaceFor(sessionId)
-        if(planIds.includes(active.id))return h(TurnScope,{key:active.id+sessionId,active,service,sessionId,currentProject,hero})
+        if(planIds.includes(active.id))return h(TurnScope,{key:active.id+sessionId,active,service,sessionId,currentProject,hero,renderFactorySlot})
         if(hero)return null
         return h('div',{className:'vPrivacy',title:t('manual')},
-          currentProject&&h('span',{className:'vpCurrent',title:currentProject.path},pg('folder',14),h('span',null,projectTitle(currentProject))),
+          currentProject&&h(PickerWorkspace,{key:active.id+sessionId,service,workspace:currentProject,sessionId,renderFactorySlot}),
           areaGlyph('M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',13),
           h('span',null,t('manual')))
       }
-      const waiting=service.questions?.get(sessionId)
-      if(!hero&&waiting&&enabled(service,sessionId,waiting.desk))return h('div',{className:'vPrivacy vlScope'},h(TalkBadge,{service,entry:service.catalog.get(waiting.desk),waiting,sid:sessionId}))
-      return null
+      const project=studioContext(service,sessionId)
+      return project?h(StudioReturn,{service,sid:sessionId,project,hero}):null
     }
     const anchorSize=36
     // The icon, strip and expanded window share a bottom corner on each workbench.
@@ -4526,51 +5586,10 @@ return {draft,initial,storageKey}})()
 
     const floatNS='dsh-desktop-workbenches.floating'
     const floatLabels={
-      zh:{dock:'停靠到右侧',full:'全页对话',min:'收成小图标',move:'拖动浮窗',resize:'调整浮窗大小',related:'相关对话',back:'返回',choose:'选择项目',find:'搜索对话',here:'当前项目',all:'全部对话',switch:'切换对话',inPlace:'在浮窗中打开',display:'悬浮对话',
+      zh:{dock:'停靠到右侧',undock:'切为悬浮会话',full:'全页会话',min:'最小化',move:'拖动浮窗',resize:'调整浮窗大小',switch:'切换会话',
         resume:'展开对话',working:'运行中',minute:' 分',second:' 秒'},
-      en:{dock:'Dock chat',full:'Full chat',min:'Minimize',move:'Move window',resize:'Resize window',related:'Related chats',back:'Back',choose:'Choose a project',find:'Search chats',here:'Current project',all:'All chats',switch:'Switch chats',inPlace:'Open in floating chat',display:'Floating chat',
+      en:{dock:'Dock chat',undock:'Float chat',full:'Full chat',min:'Minimize',move:'Move window',resize:'Resize window',switch:'Switch chats',
         resume:'Resume chat',working:'Working for',minute:'m',second:'s'}
-    }
-    function floatMenu({service,entry,sid,t,ds,page,go,previous,projects,scoped,list,query,filter,search,pending,iconButton,open,close,begin,create}){
-      const f=service.ctx.locale.bind(floatNS),active=service.workspaceFor(sid)?.workspaceId
-      const arrow=areaGlyph('m9 5 7 7-7 7',13)
-      const plus=pg('plus',17),docked=ds.side.has(entry.id)
-      const dockLabel=docked?both('切为悬浮对话','Float chat'):f('dock')
-      const action=(key,icon,label,fn,end,tip)=>h('button',{key,type:'button',className:'vfAction','data-item':key,disabled:pending,onClick:fn,title:tip||label},
-        icon,h('span',null,label),end)
-      const chat=r=>h('button',{key:r.id,type:'button',className:'vpChat',onClick:()=>open(r),disabled:pending,
-        'aria-current':r.id===sid?'true':undefined,title:r.project+' · '+r.title+'\n'+f('inPlace')},
-        h('span',null,r.title),r.running||r.draft?h('small',null,r.running?t('active'):t('draft')):page==='search'&&h('small',null,r.project))
-      const section=(label,group)=>group.length>0&&h('section',null,h('div',{className:'vpLegend'},label),...group.map(chat))
-      const heading=label=>h('header',null,iconButton('back',f('back'),previous.current),h('strong',null,label))
-      const results=()=>list.length?list.map(chat):h('div',{className:'vpEmpty'},query?t('none'):t('empty'))
-      if(page==='home'){
-        const ranks=new Map(ds.recent.map((v,i)=>[v,i]))
-        const sorted=[...list].sort((a,b)=>(a.id===sid?-1:ranks.get(a.id)??Infinity)-(b.id===sid?-1:ranks.get(b.id)??Infinity))
-        const related=sorted.filter(r=>ds.forSession(r.id).includes(entry.id)).slice(0,3)
-        const recent=sorted.filter(r=>!related.includes(r)).slice(0,6)
-        return h(React.Fragment,null,
-          action('new',plus,t('new'),()=>begin(service.workspaceFor(sid)||service.defaultWorkspace(entry.id))),
-          action('projects',pg('folder'),t('projects'),()=>go('projects'),arrow),
-          action('search',pg('find'),f('find'),()=>go('search')),
-          section(f('related'),related),section(t('recent'),recent),
-          h('section',null,
-            action('dock',areaGlyph(docked?floatGlyph:dockGlyph,16),dockLabel,()=>{close();ds.setSide(entry.id,!docked)}),
-            action('full',areaGlyph(fullGlyph,16),f('full'),()=>{close();service.run(service.openNative(sid))})))
-      }
-      if(page==='search')return h(React.Fragment,null,
-        h('div',{className:'vpSearch'},iconButton('back',f('back'),previous.current),
-          h('input',{ref:search,placeholder:t('search'),'aria-label':t('search'),value:query,onChange:e=>filter(e.target.value)}),
-          query&&iconButton('x',t('clear'),()=>{filter('');search.current.focus()})),
-        h('div',{className:'vpLegend'},query?t('results'):f('all')),results())
-      if(page==='project'&&scoped)return h(React.Fragment,null,heading(projectTitle(scoped)),
-        action('new-here',plus,t('new'),()=>begin(scoped)),
-        h('section',null,results()))
-      const choices=[...projects].sort((a,b)=>Number(b.workspaceId===active)-Number(a.workspaceId===active))
-      return h(React.Fragment,null,heading(t('projects')),
-        action('make',pg('add'),t('make'),create),
-        h('section',null,...choices.map(w=>action(w.workspaceId,pg('folder'),projectTitle(w),()=>go('project',w.workspaceId),
-          h(React.Fragment,null,w.workspaceId===active&&h('small',null,f('here')),arrow),w.path))))
     }
     // Leave the whale switcher accessible even when the window fills a narrow screen.
     function floatBounds(host){
@@ -4584,10 +5603,7 @@ return {draft,initial,storageKey}})()
       const [menu,setMenu]=React.useState(false)
       const {floating,glance,icon}=layout
       useDeskGlance({head,ds,id,layout,setMenu})
-      React.useEffect(()=>{
-        if(ds.showFloat){ds.showFloat=false;setMenu(true)}
-        else setMenu(false)
-      },[layout.sid])
+      React.useEffect(()=>{setMenu(false)},[layout.sid])
       React.useLayoutEffect(()=>{
         const el=head.current.parentElement,host=el.parentElement
         if(!floating)return
@@ -4601,7 +5617,7 @@ return {draft,initial,storageKey}})()
           // sliver above it. Keep a row of the workbench available to tap.
           // A selection must never relocate or resize the user's window.
           const room=width<=580&&!preferred.h?Math.max(332,height-54-base):height-edge-base
-          const h=glance?el.offsetHeight:Math.min(height-edge-base,room,Math.max(332,preferred.h||Math.round(Math.min(620,Math.max(432,height*.79)))))
+          const h=glance?el.offsetHeight:Math.min(height-edge-base,room,Math.max(332,preferred.h||Math.round(id===makerId?Math.min(468,Math.max(395,height*.58)):Math.min(620,Math.max(432,height*.79)))))
           const anchor=chatAnchor(host,ds,id)
           const x=Math.max(edge,Math.min(anchor.x+anchorSize-w,width-w-edge))
           const y=Math.max(edge,Math.min(anchor.y+anchorSize-h,height-h-base))
@@ -4624,10 +5640,15 @@ return {draft,initial,storageKey}})()
         }
       },[id,floating,glance,icon])
       const moved=React.useRef(false)
-      React.useLayoutEffect(()=>()=>drag.current?.finish(),[id,layout.sid,floating,glance,icon])
+      React.useLayoutEffect(()=>{
+        // A resize can leave a suppressed click behind. The docked title has
+        // no drag handler to clear it on the next pointerdown.
+        moved.current=false
+        return ()=>drag.current?.finish()
+      },[id,layout.sid,floating,glance,icon])
       const pointer=resize=>{
         const start=e=>{
-          if(e.isPrimary===false||e.button!==0||!rect.current||e.target.closest('.vfMin,.vpPanel'))return
+          if(e.isPrimary===false||e.button!==0||!rect.current||e.target.closest('.vfControl,.vpPanel'))return
           if(e.type==='mousedown'&&drag.current)return
           drag.current?.finish()
           moved.current=false
@@ -4673,13 +5694,26 @@ return {draft,initial,storageKey}})()
         }
         return {onPointerDown:start,onMouseDown:start}
       }
+      const docked=ds.side.has(id)
+      const control=(name,label,icon,fn)=>h('button',{type:'button',className:'vfControl '+name,title:label,'aria-label':label,
+        onClick:()=>{setMenu(false);fn()}},areaGlyph(icon,16))
       return h(React.Fragment,null,
-        h('div',{ref:head,className:'vfHead','data-dsh-no-drag':'',...(floating?pointer(false):{}),title:floating?t('move'):undefined},
+        h('div',{ref:head,className:'vfHead','data-dsh-no-drag':'',...(floating?pointer(false):{}),title:floating?t('move'):undefined,
+          onDoubleClick:e=>{if(!floating||e.target.closest('button'))return
+            ds.windows.delete(id);ds.anchors.delete(id);ds.save();reposition.current?.()}},
           h('div',{className:'vfSwitch',ref:root},
-            h('button',{type:'button',className:'vfTitle','aria-haspopup':'dialog','aria-expanded':menu,title:layout.title+' · '+t('switch'),onClick:e=>{if(!e.detail||!moved.current)setMenu(v=>!v);moved.current=false}},
+            h('button',{type:'button',className:'vfTitle','aria-haspopup':'dialog','aria-expanded':menu,title:layout.title+' · '+t('switch'),'aria-label':t('switch')+' · '+layout.title,onClick:e=>{if(!e.detail||!moved.current)setMenu(v=>!v);moved.current=false}},
               layout.running&&h('i',null),h('span',null,layout.title||labels('new')),pg('down',13)),
             menu&&h(ProjectPanel,{key:layout.sid,service,entry,sid:layout.sid,t:labels,root,close:()=>setMenu(false)})),
-          h('button',{type:'button',className:'vfMin',title:t('min'),'aria-label':t('min'),onClick:()=>layout.show('icon')},areaGlyph('M5 12h14',16))),
+          control('vfDock',t(docked?'undock':'dock'),docked?floatGlyph:dockGlyph,()=>ds.setSide(id,!docked)),
+          control('vfFull',t('full'),fullGlyph,()=>{
+            if(id===makerId&&service.studioChoice&&service.currentSession()===layout.sid){
+              ds.studioFull[layout.sid]=service.studioChoice
+              ds.save()
+            }
+            service.run(service.openNative(layout.sid))
+          }),
+          control('vfMin',t('min'),'M5 12h14',()=>layout.show('icon'))),
         glance&&h(GlanceResume,{key:layout.sid,ds,layout,t,service,moved,drag:pointer(false)}),
         floating&&!glance&&h('div',{className:'vfResize','data-dsh-no-drag':'',title:t('resize'),...pointer(true)},areaGlyph('M8 20 20 8M15 20l5-5',13)))
     }
@@ -6116,12 +7150,104 @@ return {draft,initial,storageKey}})()
         message&&notePortal(h('div',{className:'vnSurface vnNotice',role:'status'},message)))
     }
 
+    // A tab is a view, independent of installation, session membership and sidebar pins.
+    // The catalog can register late, so do not discard saved tabs just because a
+    // provider is missing from an intermediate catalog snapshot.
+    const tabStoreKey='dsh.workbench.open-tabs.v1'
+    class OpenTabs {
+      constructor(){
+        let saved
+        try{saved=JSON.parse(localStorage.getItem(tabStoreKey))}catch{}
+        const ids=list=>Array.isArray(list)?[...new Set(list.filter(id=>typeof id==='string'&&id))]:[]
+        this.order=ids(saved?.order)
+        this.recent=[...new Set([...ids(saved?.recent).filter(id=>this.order.includes(id)),...this.order])]
+        this.undo=null
+        this.guard=null
+      }
+      save(){
+        try{localStorage.setItem(tabStoreKey,JSON.stringify({order:this.order,recent:this.recent}))}catch{}
+      }
+      sync(state){
+        if(this.observed===state&&this.marketRevision===marketChoiceRevision)return
+        this.observed=state;this.marketRevision=marketChoiceRevision
+        const {added,active}=state
+        const flags=demoPrefs()
+        const valid=id=>added.includes(id)&&(!planIds.includes(id)||duoStatus(id,flags)==='on')
+        if(this.undo?.removed.some(id=>!valid(id)))this.undo=null
+        const drop=this.order.some(id=>!valid(id))
+        const visit=active&&active!==this.recent[0]&&valid(active)
+        if(!drop&&!visit)return
+        if(drop){
+          this.order=this.order.filter(valid)
+          this.recent=this.recent.filter(valid)
+        }
+        if(visit){
+          if(!this.order.includes(active))this.order.push(active)
+          this.recent=[active,...this.recent.filter(id=>id!==active)]
+        }
+        this.save()
+      }
+      available(service){
+        const byId=new Map(availableWorkbenches(service,service.state,service.snapshot.catalog).map(x=>[x.id,x]))
+        return this.order.filter(id=>byId.has(id))
+      }
+      close(service,item,others=false){
+        if(service.pending||service.blocked||service.disposed)return
+        const id=item.id,live=this.available(service)
+        if(!live.includes(id))return
+        const removed=others?live.filter(key=>key!==id):[id]
+        if(!removed.length)return
+        const {order,recent}=this,active=service.state.active
+        const keep=key=>!removed.includes(key)
+        const fallback=removed.includes(active)?recent.find(key=>keep(key)&&live.includes(key))||null:active
+        // Navigation commits the active ID synchronously. Do that first, so a
+        // publish during the handoff cannot reinsert the tab being dismissed.
+        if(active!==fallback){
+          service.run(fallback?service.open(fallback):service.openNative())
+          if(service.state.active!==fallback)return
+        }
+        this.order=order.filter(keep)
+        this.recent=this.recent.filter(keep)
+        this.undo={order,recent,active,removed,fallback,name:others?'':item.title,ticket:service.navigation,until:Date.now()+5000}
+        this.save()
+        service.publish()
+      }
+      restore(service,record){
+        if(this.undo!==record||record.until<=Date.now()||service.blocked||service.pending||service.disposed)return
+        this.undo=null
+        const live=new Set(availableWorkbenches(service,service.state,service.snapshot.catalog).map(item=>item.id))
+        const back=record.removed.filter(id=>live.has(id))
+        const include=id=>this.order.includes(id)||back.includes(id)
+        this.order=[...new Set([...record.order.filter(include),...this.order])]
+        const unchanged=service.navigation===record.ticket&&service.state.active===record.fallback&&!service.marketOpen
+        this.recent=unchanged?record.recent.filter(include):[...new Set([...this.recent,...record.recent.filter(include)])]
+        this.save()
+        if(unchanged&&back.includes(record.active))service.run(service.open(record.active))
+        service.publish()
+      }
+    }
+
+    function TabUndo({service,t,record}){
+      React.useEffect(()=>{
+        if(!record)return
+        const timer=setTimeout(()=>{
+          if(service.topTabs.undo===record&&!service.disposed){service.topTabs.undo=null;service.publish()}
+        },Math.max(0,record.until-Date.now()))
+        return ()=>clearTimeout(timer)
+      },[record,service])
+      if(!record||record.until<=Date.now())return null
+      return h('div',{className:'tsUndo',role:'status'},
+        h('span',null,record.name?t('tabClosed')+' · '+record.name:t('othersClosed')),
+        h('button',{type:'button',disabled:service.blocked||!!service.pending,onClick:()=>service.topTabs.restore(service,record)},t('undoRemoval')))
+    }
+
     class Workbenches {
       constructor(ctx, request = (...args) => fetch(...args)) {
         this.ctx = ctx
         Object.defineProperty(this, Service.tracker, { value: { property: 'ctx' } })
         this.request = request
         this.state = EMPTY()
+        this.topTabs = new OpenTabs()
         this.revision = 0
         this.ready = false
         this.error = ''
@@ -6760,6 +7886,7 @@ return {draft,initial,storageKey}})()
         }, migrations))
       }
       publish() {
+        if(this.ready)this.topTabs.sync(this.state)
         const catalog = this.marketCatalog()
         if (this.error instanceof UnavailableWorkbenchError) {
           const id = this.error.workbenchId
@@ -7217,7 +8344,7 @@ return {draft,initial,storageKey}})()
           if (!state.pinned.includes(id)) state.pinned.push(id)
         })
       }
-      async open(id, sessionId) {
+      async open(id, sessionId, {design} = {}) {
         if (!workbenchPreference.getSnapshot()) throw new Error('工作台功能已关闭。')
         const entry = this.catalog.get(id)
         if (!entry || this.marketInstallUnconfirmed(entry) || !this.state.added.includes(id)) throw new Error('请先添加可用的工作台。')
@@ -7228,13 +8355,24 @@ return {draft,initial,storageKey}})()
         ds.hold(was)
         if(!this.state.active)this.rememberNativeSession(ds.firstChat||was)
         ds.firstChat=null
+        if(id===makerId){
+          // The directory can sit on top of a still-mounted editor. An explicit
+          // Create must open the new-design screen even in that case.
+          const choice=design??workshopProject(this,sessionId)
+          if(this.studioChoice!==choice)this.studioEntry=(this.studioEntry||0)+1
+          rememberDesign(this,choice)
+        }
         this.setMarketOpen(false)
         const ticket=++this.navigation
         const signal=this.ctx.layout.beginNavigation()
         const workspace=this.defaultWorkspace(id)
-        const author=id===makerId&&this.studioChoice?studioRead().projects.find(item=>item.id===this.studioChoice)?.author:null
-        const target=[sessionId,author,ds.last[id],this.state.recentSessions[id]].find(sid=>ds.listed(sid))
-        if(id===makerId)ds.toggle(id,false,true)
+        const project=id===makerId&&this.studioChoice?studioRead().projects.find(item=>item.id===this.studioChoice):null
+        // If an author session was removed, do not fall through to another design.
+        const composing=id===makerId&&!project&&!sessionId
+        const target=composing?null:(project?[sessionId,ds.listed(project.author)&&ds.studioLast[project.id],project.author]:[sessionId,ds.last[id],this.state.recentSessions[id]]).find(sid=>ds.listed(sid))
+        if(id===makerId){
+          if(project)ds.expand(id)
+        }
         else if(sessionId)ds.expand(id)
         else if(!ds.seen.has(id)&&!ds.expanded.has(id))ds.minimized.add(id)
         ds.seen.add(id)
@@ -7242,7 +8380,7 @@ return {draft,initial,storageKey}})()
         if(target)ds.visit(id,target)
         // During the first open there is no saved session yet. A late main-view
         // notification must not send the user back to a blank native chat.
-        const opening=!target&&planIds.includes(id)
+        const opening=id!==makerId&&!target&&planIds.includes(id)
         if(opening)this.openingDesk=ticket
         try {
         this.suppressSelection=true
@@ -7251,11 +8389,14 @@ return {draft,initial,storageKey}})()
           pending=this.commit(state=>{state.active=id;if(!state.pinned.includes(id))state.pinned.push(id)})
           if(target&&target!==was)this.showSession(target)
           this.lastSession=this.currentSession()
-          if(target||!planIds.includes(id))this.ctx.layout.selectPanel(null)
+          // Even an orphaned design needs its frame mounted to restore a conversation.
+          if(id===makerId||target||!planIds.includes(id))this.ctx.layout.selectPanel(null)
         }finally{this.suppressSelection=false}
         await pending
         if(this.disposed||signal.aborted||ticket!==this.navigation||this.state.active!==id)return
-        if(opening)await this.newSession(workspace?.workspaceId)
+        if(opening){
+          await this.newSession(workspace?.workspaceId)
+        }
         }finally{if(this.openingDesk===ticket)this.openingDesk=null}
       }
 
@@ -7677,7 +8818,7 @@ return {draft,initial,storageKey}})()
     }
     const pinDefaults={sidebarPinning:true,pinStyle:'indent',pinMode:'fold',pinClosed:false,pinKeep:false,pinVersion:2}
     const pageDefaults={cardLayout:'title',pinTab:true}
-    const switchDefaults={entry:'top',topTrigger:'click',method:'E',place:'corner',size:36,form:'whale',look:'compact',hover:false,point:null,edge:null,per:0,layout:'pages',barScale:100,barLength:345}
+    const switchDefaults={entry:'top',topTrigger:'click',topScope:'opened',topClose:'current',topCloseVersion:2,method:'E',place:'corner',size:36,form:'whale',look:'compact',hover:false,point:null,edge:null,per:0,layout:'pages',barScale:100,barLength:345}
     const defaults={keepSidebar:{},sidebarPins:[qfId,fbId,mindId,'local:lime-room'],...pinDefaults,...pageDefaults,...switchDefaults}
     const pinStyles=['indent','flat','icons']
     function whalePrefs(){
@@ -7687,11 +8828,14 @@ return {draft,initial,storageKey}})()
           const {topHover,...saved}=val
           const topTrigger=Object.hasOwn(topTriggers,val.topTrigger)?val.topTrigger:topHover===true?'hover':defaults.topTrigger
           const prefs={...defaults,...saved,topTrigger,per:val.barLength==null&&val.per===4?0:val.per??defaults.per}
-          for(const [key,choices] of Object.entries({pinStyle:pinStyles,pinMode:['fold','fixed']})){
+          for(const [key,choices] of Object.entries({pinStyle:pinStyles,pinMode:['fold','fixed'],topScope:['opened','all'],topClose:tabModes})){
             if(!choices.includes(prefs[key]))prefs[key]=defaults[key]
           }
           // Earlier versions persisted every default when any preference changed.
-          // Migrate the old default pair once, keeping customized lists and pin order.
+          // Only migrate the legacy hover menu. A later explicit selection must survive reload.
+          if(val.topCloseVersion==null&&val.topClose==='menu')prefs.topClose=switchDefaults.topClose
+          prefs.topCloseVersion=switchDefaults.topCloseVersion
+          // Keep customized lists and pin order.
           if(val.pinVersion!==pinDefaults.pinVersion&&val.pinStyle==='flat'&&val.pinKeep!==false){
             prefs.pinStyle=pinDefaults.pinStyle
             prefs.pinKeep=pinDefaults.pinKeep
@@ -7805,30 +8949,309 @@ return {draft,initial,storageKey}})()
               portable&&btn('手动下载安装包','download'),btn('去 GitHub 订阅','subscribe'))),
           h('footer',null,controls())))
     }
-    function Welcome({service,t,create,finish}){
-      const [trial,choose]=React.useState(false)
-      const id='local:studio-personal'
-      const on=duoOn(id)
-      const go=()=>{
-        if(!trial)return choose(true)
-        if(!on){saveMarketChoice(id,{status:'on'});service.publish();return}
-        finish();service.run(service.open(id))
+    // The tour follows the directory, top switcher, desk chat and ordinary chat. Keep its transient
+    // state in the shell overlay, outside the market and the movable chat window.
+    const tourReplay='dsh:workbench-tour'
+    const tourLabel=(t,key)=>t('tour_'+key)
+    function tourWelcome(){
+      try{return !localStorage.getItem(tourKey)}catch{return false}
+    }
+    function markTourSeen(){
+      try{localStorage.setItem(tourKey,'1')}catch{}
+    }
+    const tourCollapse='dsh:workbench-tour-collapse'
+
+    // Controls may mount after navigation, or be replaced when the window is
+    // resized. Observe only during a tour. Never query an inactive editor.
+    function useTourSurface(active,desk,turn){
+      const [surface,change]=React.useState({})
+      React.useLayoutEffect(()=>{
+        if(!active){change({});return}
+        const find=visibleElement
+        let frame
+        function locate(){
+          frame=0
+          const body=find('.dshWbBody:not([data-temp])[data-desk="'+CSS.escape(desk||'')+'"]')
+          const bubble=body?.hasAttribute('data-glance')&&find('.vBubble,.vgResume')
+          const input=find('[data-composer-input]')
+          const card=turn&&find('.mapReceipt[data-card-turn="'+CSS.escape(turn.rpc)+'"]')
+          const block=find('dialog[open],.bwSettings,.vfPanel,.tsActions,.tsGuide,.paMarkLayer,.rsRegion,.dshWbModalBackdrop,[role=dialog][aria-modal=true],.dshWbTryMenu,[role=listbox]')
+          const open=find('[data-duo="'+CSS.escape(desk||'')+'"] .bwUse.open')||
+            find('.bwRow:not([data-duo="'+CSS.escape(makerId)+'"]) .bwUse.open')
+          const title=find('.tsTitle'),menu=find('.tsMenu')
+          const next={block,body,bubble,card,open,title,menu,
+            home:find('.wbTourReplay'),directory:find('.bwDirectory'),
+            iconTabs:find('.tsBar')?.dataset.icons==='true',
+            hasPin:!!open?.closest('.bwRow')?.querySelector('.bwPinBtn'),
+            compact:title?.closest('.tsBar')?.dataset.small==='true',
+            rail:find('.tsBar[data-expanded=true]'),chat:find('.tsTab[data-target=chat],.tsOption[data-target=chat]'),
+            tools:find('.dshWbConversation .tryButton')?.closest('.vlScope'),
+            composer:input?.closest('[data-composer-card]')||input
+          }
+          change(prev=>Object.keys(next).every(key=>prev[key]===next[key])?prev:next)
+        }
+        const schedule=()=>{if(!frame)frame=requestAnimationFrame(locate)}
+        const observer=new MutationObserver(records=>{
+          if(records.some(r=>!r.target.closest?.('.wbTour,.wbTourMark')))schedule()
+        })
+        observer.observe(document.body,{childList:true,subtree:true,attributes:true,
+          attributeFilter:['hidden','inert','open','data-glance','data-desk','data-chat','data-card-turn','data-expanded','data-small','data-icons','aria-current','aria-modal','class']})
+        window.addEventListener('resize',schedule)
+        locate()
+        return ()=>{observer.disconnect();cancelAnimationFrame(frame);window.removeEventListener('resize',schedule)}
+      },[active,desk,turn])
+      return surface
+    }
+
+    // A coachmark never intercepts its target. Prefer an unoccupied side of
+    // the control, avoiding the rest of its row or the floating conversation.
+    function useTourPosition(panel,ring,spot,stage){
+      React.useLayoutEffect(()=>{
+        const box=panel.current,mark=ring.current
+        if(!box||!mark)return
+        const gap=16,edge=12
+        const clamp=(v,max)=>Math.max(edge,Math.min(max-edge,v))
+        const whole=spot?.closest('.bwRow,.dshWbConversation')
+        if(spot&&['open','result'].includes(stage))(stage==='open'?whole:spot)?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})
+        function place(){
+          const w=box.offsetWidth,h=box.offsetHeight,vw=innerWidth,vh=innerHeight
+          const target=stage==='open'&&whole?.matches('.bwRow')?whole:spot
+          const r=target?.isConnected&&target.getBoundingClientRect()
+          const draw=r&&r.width&&r.height&&r.top<vh&&r.bottom>0&&r.left<vw&&r.right>0
+          mark.hidden=!draw
+          let x=(vw-w)/2,y=(vh-h)/2,side=''
+          if(draw){
+            const cx=r.left+r.width/2,cy=r.top+r.height/2
+            const area=stage==='tools'?r:whole?.getBoundingClientRect()||r
+            const sides={
+              right:[r.right+gap,cy-h/2],left:[r.left-w-gap,cy-h/2],
+              below:[cx-w/2,r.bottom+gap],above:[cx-w/2,r.top-h-gap]
+            }
+            const order=['open','switch','tabs','return','bubble'].includes(stage)?['below','above','right','left']:
+              stage==='tools'?['above','below','left','right']:['left','right','above','below']
+            let best=Infinity
+            for(const key of order){
+              const [a,b]=sides[key],px=clamp(a,vw-w),py=clamp(b,vh-h)
+              const overlap=rect=>Math.max(0,Math.min(px+w,rect.right)-Math.max(px,rect.left))*
+                Math.max(0,Math.min(py+h,rect.bottom)-Math.max(py,rect.top))
+              const delta=key==='left'||key==='right'?Math.abs(px-a):Math.abs(py-b)
+              const score=overlap(r)*1000+delta*100+overlap(area)
+              if(score<best){x=px;y=py;side=delta<1?key:'';best=score}
+            }
+            Object.assign(mark.style,{left:(r.left-4)+'px',top:(r.top-4)+'px',width:(r.width+8)+'px',height:(r.height+8)+'px'})
+            mark.dataset.round=spot.matches('.vBubble')?'yes':'no'
+            const across=side==='left'||side==='right'
+            const arrow=across?cy-y:cx-x
+            box.style.setProperty('--wb-tip',Math.min((across?h:w)-20,Math.max(20,arrow))+'px')
+          }
+          box.dataset.side=side
+          Object.assign(box.style,{left:Math.round(x)+'px',top:Math.round(y)+'px'})
+        }
+        // Floating chat scales in, so its first DOMRect is not its final position.
+        let animation
+        function follow(){
+          cancelAnimationFrame(animation)
+          const until=performance.now()+420
+          const tick=()=>{place();if(performance.now()<until)animation=requestAnimationFrame(tick)}
+          tick()
+        }
+        const observer=new ResizeObserver(place)
+        observer.observe(box)
+        if(spot)observer.observe(spot)
+        follow()
+        document.addEventListener('scroll',place,true)
+        window.addEventListener('resize',place)
+        document.addEventListener('transitionend',place,true)
+        document.addEventListener('pointerup',follow,true)
+        document.addEventListener('animationend',place,true)
+        return ()=>{
+          observer.disconnect()
+          document.removeEventListener('scroll',place,true)
+          window.removeEventListener('resize',place)
+          document.removeEventListener('transitionend',place,true)
+          document.removeEventListener('pointerup',follow,true)
+          document.removeEventListener('animationend',place,true)
+          cancelAnimationFrame(animation)
+        }
+      },[spot,stage])
+    }
+
+    function WorkbenchTour({service}){
+      const {ready,state,marketOpen}=useWorkbench(service)
+      const labels=useCardLabels(service),t=key=>tourLabel(labels,key)
+      const [phase,go]=React.useState(()=>tourWelcome()?'welcome':'off')
+      const [turn,track]=React.useState(null)
+      const [late,delay]=React.useState(false)
+      const panel=React.useRef(null),ring=React.useRef(null),keyboard=React.useRef(false)
+      const supported=React.useSyncExternalStore(workbenchPreference.subscribe.bind(workbenchPreference),workbenchPreference.getSnapshot.bind(workbenchPreference))
+      const active=ready&&supported&&phase!=='off'&&(marketOpen||phase!=='welcome')
+      const desks=active?readyDesks(service):[]
+      const here=active&&!marketOpen&&state.active
+      const supportedHere=desks.some(d=>d.id===here)
+      const sid=active?service.currentSession():null
+      const primary=desks.find(d=>d.id===mindId)||desks[0]
+      const ui=useTourSurface(active,here||primary?.id,turn)
+      const entry=here?service.catalog.get(here):marketOpen?service.catalog.get(ui.open?.closest('.bwRow')?.dataset.duo)||primary:primary
+      const name=key=>t(key).replace('%s',()=>entry?.title||'')
+      const binding=sid&&service.ctx.sessions.binding(sid)
+      const directory=binding&&service.ctx.get('modelDirectories')?.directoryFor(sid)?.store
+      const offline=!React.useSyncExternalStore(React.useCallback(fn=>directory?.subscribe(fn)||(()=>{}),[directory]),
+        ()=>directory?.getSnapshot().routable===true)
+      const input=binding&&noteInput(service,sid)
+      const draft=React.useSyncExternalStore(React.useCallback(fn=>input?.state.subscribe(fn)||(()=>{}),[input]),
+        ()=>input?.state.getSnapshot()||null)
+      const canMap=primary?.id===mindId&&sid&&enabled(service,sid,mindId)&&duoAllows(service,sid,mindId)
+      const named=draft?.occurrences?.some(o=>o.source==='direct-desk')
+      const filled=draft?.draft?.trim()===t('sample')&&!draft?.attachmentIds?.length&&!draft?.occurrences?.length&&
+        !draft?.queue?.length&&!input?.draftSnapshot?.quotes?.length&&!input?.draftSnapshot?.command
+      const stop=React.useCallback(()=>{
+        go('off');track(null);markTourSeen()
+      },[])
+      React.useEffect(()=>{
+        const replay=event=>{keyboard.current=!!event.detail?.keyboard;track(null);go('open')}
+        window.addEventListener(tourReplay,replay)
+        return ()=>window.removeEventListener(tourReplay,replay)
+      },[])
+      React.useLayoutEffect(()=>{
+        if(!active)return
+        const escape=e=>{
+          if(e.key==='Escape'&&!e.isComposing&&!e.defaultPrevented&&!ui.block&&
+            !visibleElement('dialog[open],[role=listbox],.tsPopup,.vfPanel'))stop()
+        }
+        const click=e=>{
+          keyboard.current=e.detail===0&&!!e.target.closest?.('.wbTour')
+          if(phase==='switch'&&e.target.closest?.('.vBubble,.vgResume,.tsTab,.tsOption,.tryButton,.dirQuote'))go('talk')
+        }
+        document.addEventListener('click',click,true)
+        document.addEventListener('keydown',escape)
+        return ()=>{document.removeEventListener('click',click,true);document.removeEventListener('keydown',escape)}
+      },[active,stop,ui.block,phase])
+
+      // Observe the actual navigation. A different installed desk, a direct
+      // click on Chat, and the buttons in the guide all take the same route.
+      React.useLayoutEffect(()=>{
+        if(!active)return
+        if(phase==='welcome'){
+          if(ui.directory)go('open')
+          return
+        }
+        if(marketOpen){
+          if(phase!=='open')stop()
+          return
+        }
+        if(here){
+          if(phase==='chat'||!supportedHere)return stop()
+          if(phase==='open'){markTourSeen();go('switch')}
+          return
+        }
+        if(!ui.composer||ui.directory||ui.body)return
+        if(phase==='open')return stop()
+        if(turn&&turn.sid!==sid)track(null)
+        if(phase!=='chat')go('chat')
+      },[active,phase,marketOpen,here,ui.composer,ui.directory,ui.body,sid,turn,stop,supportedHere])
+      React.useLayoutEffect(()=>{
+        if(!active||phase!=='chat'||here||!sid)return
+        service.guideTurn=(sessionId,rpc,text)=>{
+          if(sessionId!==sid)return
+          if(canMap&&/思维导图|mind\s*map/i.test(text))track({sid,rpc})
+          else stop()
+        }
+        return ()=>{delete service.guideTurn}
+      },[service,phase,here,sid,canMap,active,stop])
+      React.useEffect(()=>{
+        delay(false)
+        if(!turn||ui.card)return
+        const timer=setTimeout(()=>delay(true),15000)
+        return ()=>clearTimeout(timer)
+      },[turn,ui.card])
+
+      const press=target=>()=>{if(target?.isConnected&&!target.disabled)target.click()}
+      const fill=()=>{
+        if(!binding||offline||!canMap||service.currentSession()!==sid||!composerEmpty(input))return
+        const result=service.ctx.get('conversation').input.requestDraftInitialization(binding,{prompt:t('sample'),whenDraftExists:'keep'})
+        if(result==='applied'){keyboard.current=false;input.focus()}
       }
-      return h('section',{className:'studioWelcome','data-tour':trial?'task':'home'},
-        h('div',null,h('strong',null,t(trial?'guideWhy':'welcome')),
-          h('p',{'aria-live':'polite'},t(!trial?'intro':on?'guideReady':'guideNext')),
-          h('div',null,
-            !trial&&h('button',{type:'button',onClick:create,'data-make':'',className:'main'},t('guideCreate')),
-            h('button',{type:'button',onClick:go,'data-tour-next':'',className:trial?'main':''},t(!trial?'guideTry':on?'guideOpen':'guideInstall')),
-            trial&&h('button',{type:'button',onClick:()=>choose(false)},t('guideBack')),
-            h('button',{type:'button',onClick:finish,'data-tour-skip':''},t('guideSkip')))),
-        h('svg',{viewBox:'0 0 212 118',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinejoin:'round',strokeLinecap:'round','aria-hidden':true},
-          h('g',{opacity:.3},h('rect',{x:82,y:19,width:106,height:80,rx:9,transform:'rotate(10 135 59)'})),
-          h('rect',{x:28,y:12,width:129,height:94,rx:10,fill:'var(--dsw-alias-bg-layer-1)'}),
-          h('path',{d:'M28 36h129M41 24h2m6 0h2m6 0h2M72 54h64M72 71h42M72 88h51',opacity:.6}),
-          h('path',{d:'M44 53l4 4 7-8M44 70l4 4 7-8M45 84h8v8h-8z'}),
-          h('circle',{cx:159,cy:80,r:20,fill:'var(--dsw-alias-state-business-primary)'}),
-          h('path',{d:trial?'M150 80l6 6 12-13':'M150 80h18M159 71v18',stroke:'var(--dsw-alias-bg-layer-1)',strokeWidth:2.5})))
+      const showSwitch=next=>{
+        go(next)
+        if(!ui.rail&&!ui.menu)press(ui.title)()
+      }
+      const talk=()=>{go('talk');window.dispatchEvent(new Event(tourCollapse))}
+      const button=(label,action)=>({label,action})
+      const done=button(t('finish'),stop)
+      const pick=()=>{
+        if(!active||phase==='welcome'||ui.block)return
+        if(marketOpen){
+          if(!ui.directory)return
+          if(!primary)return ['none',0,ui.home,t('none'),t('noneBody'),done]
+          if(ui.open)return ['open',1,ui.open,t('openTitle'),null,button(name('openBtn'),press(ui.open))]
+          return
+        }
+        if(!sid||phase==='open')return
+        if(here){
+          if(!ui.body||ui.body.dataset.desk!==here)return
+          const back=()=>{go('open');service.showMarket()}
+          if(phase==='switch'){
+            if(ui.menu||ui.rail)return ['tabs',2,ui.menu||ui.rail,t('tabs'),t(ui.menu?'menuBody':ui.iconTabs?'tabIcons':'tabBody'),button(t('toTalk'),talk),back]
+            if(ui.title)return ['switch',2,ui.title,t('switch'),name(ui.compact?'icon':'fold'),button(t('expand'),press(ui.title)),back]
+          }
+          if(phase==='return'){
+            if(ui.chat)return ['return',4,ui.chat,t('return'),t('returnBody'),button(t('returnBtn'),press(ui.chat)),talk]
+            if(ui.title&&!ui.menu)return ['return',4,ui.title,t('return'),t('returnFold'),button(t('expand'),press(ui.title)),talk]
+            return
+          }
+          if(phase!=='talk'||ui.menu)return
+          const previous=()=>showSwitch('switch')
+          if(ui.bubble)return ['bubble',3,ui.bubble,t('bubble'),name(ui.bubble.matches('.vBubble')?'bubbleBody':'stripBody'),
+            button(t('talk'),press(ui.bubble)),previous]
+          const starter=ui.tools?.querySelector('.tryButton')
+          if(ui.tools||ui.composer)return ['tools',3,ui.tools||ui.composer,t('tools'),
+            t(!starter?'plain':ui.tools.querySelector('.dirQuote')?'toolsBody':'tryBody'),
+            button(t('toChat'),()=>showSwitch('return')),previous,starter&&button(t('try'),press(starter))]
+          return
+        }
+        if(!ui.composer||ui.body||ui.directory||phase!=='chat')return
+        if(turn?.sid===sid){
+          if(ui.card)return ['result',4,ui.card,t('result'),t('resultBody'),button(t('edit'),press(ui.card.querySelector('[data-map=open]'))),null,done]
+          return ['wait',4,ui.composer,t(late?'missing':'waiting'),t(late?'missingBody':'waitingBody'),done]
+        }
+        if(offline)return ['offline',4,ui.composer,t('chat'),t('offline'),done]
+        if(named)return ['named',4,ui.composer,t('named'),t('namedBody'),done]
+        if(!canMap)return ['other',4,ui.composer,t('chat'),name('chatOther'),done]
+        if(filled)return ['send',4,ui.composer,t('send'),t('sendBody'),done]
+        if(!composerEmpty(input))return ['keep',4,ui.composer,t('chat'),t('keep'),done]
+        return ['chat',4,ui.composer,t('chat'),t('chatBody'),button(t('fill'),fill),null,done]
+      }
+      const step=pick()
+      const [stage,n,spot,title,description,cta,back,alt]=step||[]
+      useTourPosition(panel,ring,spot,stage)
+      React.useLayoutEffect(()=>{
+        if(!stage||!keyboard.current)return
+        keyboard.current=false
+        panel.current?.querySelector('[data-tour-next]')?.focus({preventScroll:true})
+      },[stage,spot])
+      if(!step)return null
+      const action=(item,main=false)=>item&&h('button',{type:'button',className:main?'wbTourPrimary':'wbTourAlt',
+        'data-tour-next':main?'':undefined,'data-tour-alt':!main?'':undefined,onClick:item.action},item.label,
+        main&&item!==done&&areaGlyph('M4 12h16M14 6l6 6-6 6',15))
+      const row=(key,icon,body)=>h('div',null,h('dt',null,areaGlyph(icon,16),t(key)),h('dd',null,t(body)))
+      return require('react-dom').createPortal(h(React.Fragment,null,
+        h('div',{className:'wbTourMark',ref:ring,'aria-hidden':true}),
+        h('aside',{className:'wbTour',ref:panel,'data-tour':stage,'data-dsh-no-drag':'','aria-label':t('name')},
+          h('div',{className:'wbTourContent'},
+            h('header',null,areaGlyph('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',14),t('name'),
+              n>0&&h('span',null,n,' / 4'),
+              n>0&&h('div',{className:'wbTourProgress','aria-hidden':true},[1,2,3,4].map(i=>h('i',{key:i,'data-done':i<=n}))),
+              n>0&&cta!==done&&alt!==done&&h('button',{type:'button','data-tour-skip':'',onClick:stop},t('skip'))),
+            h('div',{'aria-live':'polite','aria-atomic':true},h('strong',null,title),description&&h('p',null,description),
+              stage==='open'&&h('dl',null,
+                row('open','M5 5h6M5 5v14h14v-6M11 13L20 4M13 4h7v7','openBody'),
+                row('pin','M6.5 3h11M8 3l.6 6.3L5 13v2h14v-2l-3.6-3.7L16 3M12 15v6',ui.hasPin?'pinBody':'pinOff'),
+                row('star','M12 3l2.73 5.71 6.27.9-4.55 4.47 1.08 6.27L12 17.38l-5.53 2.97 1.08-6.27L3 9.61l6.27-.9Z','starBody'))),
+            (stage==='chat'||stage==='offline'&&canMap)&&h('blockquote',null,t('sample')),
+            h('footer',null,
+              back&&h('button',{type:'button','data-tour-back':'',onClick:back},areaGlyph('M14 6l-6 6 6 6',14),t('back')),
+              h('div',null,action(alt),action(cta,true)))))),
+        document.body)
     }
 
 
@@ -7837,6 +9260,62 @@ return {draft,initial,storageKey}})()
         ...Object.entries(topTriggers).map(([id,icon])=>h('button',{type:'button',key:id,'data-option':id,
           onClick:()=>onChange({topTrigger:id}),'aria-pressed':value===id},areaGlyph(icon,15),t('trigger_'+id))))
     }
+    const tabModes=['hover','current','context','menu']
+    function TabModes({t,value,change}){
+      return h('div',{className:'bwGroup tsModes','data-field':'topClose',role:'group','aria-label':t('closeMode')},
+        ...tabModes.map(id=>h('button',{key:id,type:'button','data-option':id,'aria-pressed':value===id,
+          title:t('tabHint_'+id),onClick:()=>change(id)},t('close_'+id))))
+    }
+    function TopTab({item,current,t,mode,disabled,choose,menu,dismiss,showing}){
+      const selected=item.id===current.id
+      const [revealed,reveal]=React.useState(false)
+      const dwell=React.useRef(0),touch=React.useRef(null)
+      const cancel=()=>{clearTimeout(dwell.current);dwell.current=0}
+      const release=()=>{clearTimeout(touch.current?.timer);touch.current=null}
+      const reset=()=>{cancel();release();reveal(false)}
+      React.useEffect(()=>()=>{cancel();release()},[])
+      const move=e=>{
+        if(e.pointerType!=='mouse'){
+          const start=touch.current
+          if(start&&Math.hypot(start.x-e.clientX,start.y-e.clientY)>8)release()
+          return
+        }
+        if(!e.buttons&&!revealed&&!dwell.current)dwell.current=setTimeout(()=>reveal(true),145)
+      }
+      const press=e=>{
+        if(disabled||e.pointerType==='mouse'||!e.target.closest('.tsTab'))return
+        const anchor=e.currentTarget
+        release()
+        touch.current={x:e.clientX,y:e.clientY,timer:setTimeout(()=>menu(item,anchor,false,true),470)}
+      }
+      const arrow=mode==='menu'
+      const control=arrow||mode==='hover'||(mode==='current'&&selected)
+      const label=arrow?t('tabActions'):t('closeTab')
+      return h('div',{className:'tsPair','data-active':selected,'data-show':showing||revealed||mode==='current',
+        'data-mode':mode,onPointerMove:move,onPointerLeave:reset,onPointerCancel:reset,onPointerDown:press,onPointerUp:release,
+        onContextMenu:e=>{e.stopPropagation();e.preventDefault();release();menu(item,e.currentTarget)},
+        onKeyDown:e=>{
+          if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){
+            e.preventDefault();e.stopPropagation();menu(item,e.currentTarget,true)
+          }
+        }},
+        h('button',{className:'tsTab',type:'button','data-target':item.id,'aria-label':item.title,disabled,
+          title:item.title+' · '+t('rightClick'),'aria-current':selected?'page':undefined,'aria-haspopup':'menu','aria-expanded':showing,
+          onClick:()=>choose(item)},
+          h(WhaleIcon,{item}),h('span',{className:'tsName'},item.title)),
+        control&&h('button',{className:'tsAction',type:'button',disabled,title:label,'aria-label':label+' · '+item.title,
+          'aria-haspopup':arrow?'menu':undefined,'aria-expanded':arrow?showing:undefined,
+          onClick:e=>arrow?menu(item,e.currentTarget.parentElement,!e.detail):dismiss(item,false,e)},
+          areaGlyph(arrow?'M6 9l6 6 6-6':'M6 6l12 12M18 6 6 18',14)))
+    }
+    function TabActions({t,item,only,disabled,dismiss}){
+      const action=(id,label,path,run,off=false)=>h('button',{type:'button',role:'menuitem','data-action':id,
+        onClick:run,disabled:disabled||off},areaGlyph(path,15),label)
+      return h(React.Fragment,null,
+        action('close',t('closeTab'),'M6 6l12 12M18 6 6 18',e=>dismiss(item,false,e)),
+        action('others',t('closeOthers'),'M3 5h12v10H3zM9 19h12V9M7 8l4 4M7 12l4-4',e=>dismiss(item,true,e),only))
+    }
+
     function TopHost({service}){
       const prefs=useSwitchPrefs()
       const {state,catalog,ready,pending,marketOpen}=useWorkbench(service)
@@ -7898,7 +9377,7 @@ return {draft,initial,storageKey}})()
       const box=useCaptionSpace(slot)
       const hover=prefs.topTrigger==='hover',always=prefs.topTrigger==='expanded'
       // Leave room for Chat, the current desk and More. Never auto-open the search popup.
-      const small=(box?.width||0)<(always?96:186)
+      const small=(box?.width||0)<(always?(prefs.topScope==='opened'?120:96):186)
       const defaultRow=always&&!small
       const cancel=()=>{clearTimeout(delay.current);delay.current=0}
       const close=React.useCallback((focus=false)=>{
@@ -7907,11 +9386,76 @@ return {draft,initial,storageKey}})()
       },[])
       const open=target=>{cancel();search('');show(defaultRow&&target==='row'?'rest':target)}
       const interact=React.useRef(false)
-      const expanded=defaultRow||mode==='row'||mode==='more'
+      const [target,point]=React.useState(null)
+      const expanded=defaultRow||mode==='row'||mode==='more'||(mode==='actions'&&!!target?.row)
       const row=expanded&&!small
       const more=mode==='more'||(small&&mode==='row')
+      const results=React.useRef(null)
+      React.useLayoutEffect(()=>{
+        if(results.current)results.current.scrollTop=0
+      },[more,query])
       const guide=mode==='guide'
       const auto=React.useRef(false),origin=React.useRef(null)
+      const tabs=service.topTabs,opened=prefs.topScope==='opened'
+      const byId=new Map(items.map(x=>[x.id,x]))
+      const openedItems=tabs.order.map(id=>byId.get(id)).filter(Boolean)
+      const ids=openedItems.map(x=>x.id).join('|')
+      const strip=React.useRef(null)
+      const actions=mode==='actions'&&target&&opened&&openedItems.some(x=>x.id===target.item.id)
+      const menu=(item,anchor,keyboard=false,touch=false)=>{
+        if(disabled||!opened||!tabs.order.includes(item.id))return
+        if(touch)tabs.guard={touch:anchor,until:performance.now()+700}
+        if(actions&&target.item.id===item.id&&!touch&&!(tabs.guard?.touch===anchor&&tabs.guard.until>performance.now())){finish();return}
+        const rect=anchor.getBoundingClientRect()
+        auto.current=false
+        point({item,x:rect.left+rect.width/2,keyboard,row,button:anchor.querySelector('.tsTab')||anchor})
+        open('actions')
+      }
+      const focusTab=()=>requestAnimationFrame(()=>{
+        const button=target?.button
+        const node=button?.isConnected?button:bar.current?.querySelector('.tsTab[aria-current],.tsTitle')
+        node?.focus({preventScroll:true})
+      })
+      const finish=()=>{
+        open(target?.row?'row':'rest')
+        if(target?.keyboard)focusTab()
+        point(null)
+      }
+      const dismiss=(item,others,e)=>{
+        if(disabled)return
+        if(e.detail)tabs.guard={x:e.clientX,y:e.clientY,closed:true,until:performance.now()+380}
+        if(actions)finish()
+        else if(more)open('row')
+        tabs.close(service,item,others)
+        if(!e.detail)requestAnimationFrame(()=>document.querySelector('.tsBar .tsTab[aria-current],.tsBar .tsTitle,.tsUndo button')?.focus())
+      }
+      React.useLayoutEffect(()=>{
+        if(mode!=='actions')return
+        if(!actions){close();return}
+        const el=popup.current
+        if(target.keyboard)el?.querySelector('button:enabled')?.focus()
+        else el?.focus({preventScroll:true})
+        const dismissMenu=()=>close()
+        window.addEventListener('resize',dismissMenu)
+        return ()=>window.removeEventListener('resize',dismissMenu)
+      },[actions,mode,target,close])
+      React.useLayoutEffect(()=>{
+        const el=strip.current,selected=el?.querySelector('[aria-current]')?.parentElement
+        if(!selected)return
+        const r=selected.getBoundingClientRect(),bounds=el.getBoundingClientRect()
+        if(r.right>bounds.right)el.scrollLeft+=Math.ceil(r.right-bounds.right)
+        else if(r.left<bounds.left)el.scrollLeft+=Math.floor(r.left-bounds.left)
+      },[current.id,ids,opened,prefs.topClose,box,row])
+      React.useEffect(()=>{
+        const el=strip.current
+        if(!el)return
+        const wheel=e=>{
+          if(!e.deltaX&&e.deltaY&&el.scrollWidth>el.clientWidth){el.scrollLeft+=e.deltaY;e.preventDefault()}
+        }
+        el.addEventListener('wheel',wheel,{passive:false})
+        return ()=>el.removeEventListener('wheel',wheel)
+      },[row,opened])
+
       const [menuRight,alignMenu]=React.useState(null)
       React.useLayoutEffect(()=>{
         if(!more||!row){alignMenu(null);return}
@@ -7925,23 +9469,31 @@ return {draft,initial,storageKey}})()
       React.useEffect(()=>{
         function help(){if(slot.current?.getClientRects().length)open('guide')}
         const dismiss=()=>close()
+        const preview=()=>{if(slot.current?.getClientRects().length&&!small){auto.current=false;open('row')}}
+        window.addEventListener('dsh:top-preview',preview)
         window.addEventListener('dsh:top-guide',help)
+        window.addEventListener(tourCollapse,dismiss)
         window.addEventListener(settingsEvent,dismiss)
-        return ()=>{cancel();window.removeEventListener('dsh:top-guide',help);window.removeEventListener(settingsEvent,dismiss)}
-      },[close])
+        return ()=>{cancel();window.removeEventListener(tourCollapse,dismiss);window.removeEventListener('dsh:top-preview',preview);window.removeEventListener('dsh:top-guide',help);window.removeEventListener(settingsEvent,dismiss)}
+      },[close,small,defaultRow])
       React.useEffect(()=>{
         if(mode==='rest')return
         const outside=e=>{
-          if(!bar.current?.contains(e.target)&&!popup.current?.contains(e.target))close()
+          if(!bar.current?.contains(e.target)&&!popup.current?.contains(e.target)&&!e.target.closest?.('.bwSettings,.wbTour'))close()
         }
-        const escape=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();close(true)}}
+        const escape=e=>{
+          if(e.key==='Escape'&&!e.isComposing&&!e.target.closest?.('.bwSettings')){
+            e.preventDefault();e.stopPropagation()
+            if(actions){finish();focusTab()}else close(true)
+          }
+        }
         const dismiss=()=>close()
         document.addEventListener('pointerdown',outside,true)
         document.addEventListener('keydown',escape,true)
         window.addEventListener('blur',dismiss)
         const frames=listenShelfFrames(null,dismiss)
         return ()=>{frames();document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape,true);window.removeEventListener('blur',dismiss)}
-      },[mode,close])
+      },[mode,close,actions,target,defaultRow])
       const choose=item=>{
         if(disabled)return
         close()
@@ -7952,7 +9504,9 @@ return {draft,initial,storageKey}})()
       const leave=e=>{
         cancel()
         if(hover&&mode==='row'&&auto.current&&e.pointerType==='mouse')
-          delay.current=setTimeout(()=>close(),260)
+          delay.current=setTimeout(()=>{
+            if(!document.querySelector('.wbTour[data-tour=tabs],.wbTour[data-tour=return]'))close()
+          },260)
       }
       // A freshly mounted title under a stationary mouse must not reopen.
       // Use actual movement instead of mouseenter, which fires on remount.
@@ -7963,33 +9517,41 @@ return {draft,initial,storageKey}})()
         delay.current=setTimeout(()=>expand(true),170)
       }
       const guard=e=>{
+        const last=tabs.guard
+        if(last&&performance.now()>=last.until)tabs.guard=null
+        const closing=e.target.closest('.tsAction')&&prefs.topClose!=='menu'
+        if(tabs.guard&&e.detail&&(last.touch?.contains(e.target)||
+          ((last.closed||closing)&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<9))){
+          e.preventDefault();e.stopPropagation();return
+        }
+        if(e.detail)tabs.guard={x:e.clientX,y:e.clientY,until:performance.now()+380}
         const from=origin.current
         if(auto.current&&e.detail&&from&&performance.now()-from.time<280&&Math.hypot(e.clientX-from.x,e.clientY-from.y)<5){
           e.preventDefault();e.stopPropagation();auto.current=false
         }
       }
       const keyboard=e=>{
+        if(actions&&e.key==='Tab'){e.preventDefault();finish();focusTab();return}
         if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Home','End'].includes(e.key))return
         const input=e.target.matches('input')
         if(input&&!['ArrowDown','ArrowUp'].includes(e.key))return
         e.preventDefault()
-        if(!expanded){expand();requestAnimationFrame(()=> (popup.current||bar.current)?.querySelector('input,button')?.focus());return}
-        const options=[...e.currentTarget.querySelectorAll('button:enabled')]
-        const i=options.indexOf(e.target)
+        if(!expanded&&!actions){expand();requestAnimationFrame(()=> (popup.current||bar.current)?.querySelector('input,button')?.focus());return}
+        const options=[...e.currentTarget.querySelectorAll('button:enabled:not(.tsAction)')]
+        const i=options.indexOf(e.target.closest('.tsPair')?.querySelector('.tsTab')||e.target)
         const next=e.key==='Home'?0:e.key==='End'?options.length-1:(i+(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)+options.length)%options.length
         options[next]?.focus()
       }
-      const chat={id:'chat',title:'会话',titleEn:'chat'}
+      const chat={id:'chat',title:t('chat'),titleEn:'chat'}
       const entries=[chat,...items]
       const symbol=item=>item.id==='chat'?areaGlyph('M4 4h16v13H9l-5 4zM8 9h8M8 13h5',16):h(WhaleIcon,{item})
       const option=(item,inMenu)=>{
         const selected=current.id===item.id
-        const title=item.id==='chat'?'回会话':item.title
+        const title=item.id==='chat'?t('returnToChat'):item.title
         return h('button',{type:'button',className:inMenu?'tsOption':'tsTab',key:item.id,disabled,
           'aria-current':selected?'page':undefined,'aria-label':title,title,'data-target':item.id,
-          onClick:()=>choose(item),onContextMenu:item.id==='chat'?undefined:e=>{e.preventDefault();e.stopPropagation();close();requestIconEdit(item)}},
-          symbol(item),h('span',{className:'tsName'},inMenu?title:item.title),
-          inMenu&&selected&&areaGlyph('M4 12l5 5L20 6',15))
+          onClick:()=>choose(item),onContextMenu:item.id==='chat'?undefined:e=>{e.preventDefault();e.stopPropagation();menu(item,e.currentTarget)}},
+          symbol(item),h('span',{className:'tsName'},inMenu?title:item.title))
       }
       const width=box?.width||0
       const iconOnly=width<440
@@ -8000,20 +9562,29 @@ return {draft,initial,storageKey}})()
       const title=current.title
       const header=box&&h('div',{className:'tsBar',ref:bar,'data-dsh-no-drag':'',role:'group','aria-label':'切换工作台',
         style:{left:box.local,maxWidth:width},'data-expanded':row,'data-icons':iconOnly,'data-small':width<116,'data-dense':dense,
-        onPointerEnter:cancel,onPointerLeave:leave,onKeyDown:keyboard,onClickCapture:row?guard:undefined},
-        row?h(React.Fragment,null,...inline.map(item=>option(item,false)),
-          h('button',{className:'tsMore',type:'button','aria-label':'所有工作台和设置',title:'所有工作台和设置','aria-expanded':more,
+        onPointerEnter:cancel,onPointerLeave:leave,onKeyDown:keyboard,onClickCapture:guard},
+        row?h(React.Fragment,null,opened?h(React.Fragment,null,option(chat,false),
+          h('div',{className:'tsStrip',ref:strip,'data-close':prefs.topClose,onScroll:()=>{if(actions)finish()}},
+            ...openedItems.map(item=>h(TopTab,{key:item.id,item,current,t,mode:prefs.topClose,disabled,choose,menu,dismiss,showing:!!actions&&target.item.id===item.id})))
+        ):inline.map(item=>option(item,false)),
+          h('button',{className:'tsMore',type:'button','aria-label':t('topMore'),title:t('topMore'),'aria-expanded':more,
             onClick:()=>{auto.current=false;open(more?'row':'more')}},areaGlyph('M5 12h.1m6.9 0h.1m6.9 0h.1',18))):
           h('button',{className:'tsTitle',type:'button','aria-label':title+'，切换工作台','aria-expanded':expanded,
             title:hover||guide?undefined:'切换工作台',
+            onContextMenu:opened?e=>{e.preventDefault();e.stopPropagation();menu(current,e.currentTarget)}:undefined,
+            onKeyDown:e=>{if(opened&&(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10')){e.preventDefault();e.stopPropagation();menu(current,e.currentTarget,true)}},
             onPointerMove:enter,onPointerDown:cancel,onPointerLeave:!expanded?cancel:undefined,'data-tip':guide,
             onClick:()=>{interact.current=true;expanded?close():expand()}},
             symbol(current),h('span',{className:'tsName'},title)))
       const layer=document.querySelector('.bwFloatingLayer[popover]')||document.body
-      const cardWidth=box&&Math.min(guide?324:260,box.vw-20)
-      const cardX=box&&Math.max(10,Math.min(more&&row&&menuRight?menuRight-cardWidth:box.x-cardWidth/2,box.vw-cardWidth-10))
-      const visible=entries.filter(item=>!query.trim()||(item.id==='chat'?('回会话 chat').includes(query.trim().toLowerCase()):matchesWorkbench(item,query)))
-      const content=guide?h(React.Fragment,null,
+      const cardWidth=box&&Math.min(actions?184:guide?324:opened?310:260,box.vw-20)
+      const cardX=box&&Math.max(10,Math.min(actions?target.x-cardWidth/2:more&&row&&menuRight?menuRight-cardWidth:box.x-cardWidth/2,box.vw-cardWidth-10))
+      // The strip follows open tabs. The picker always searches every installed desk.
+      const needle=query.trim().toLowerCase()
+      const visible=needle?items.filter(item=>matchesWorkbench(item,needle)):items
+      const showChat=!needle||(!visible.length&&(t('returnToChat')+' chat').toLowerCase().includes(needle))
+      const first=showChat?chat:visible[0]
+      const content=actions?h(TabActions,{t,item:target.item,only:openedItems.length<=1,disabled,dismiss}):guide?h(React.Fragment,null,
         h('div',{className:'tsIntro'},h('strong',null,'从这里切换工作台'),
           h('button',{type:'button','aria-label':'关闭引导',onClick:()=>close()},areaGlyph('M6 6l12 12M18 6 6 18',15))),
         h('p',null,defaultRow?t('expandedGuide'):(hover?'移到':'点')+(width<116?'上方图标':'「'+title+'」')+'切换工作台或回到会话。',h('br'),'切换时会保留当前进度。'),
@@ -8021,15 +9592,18 @@ return {draft,initial,storageKey}})()
         h('footer',null,h('button',{type:'button',onClick:()=>close()},'知道了'),h('button',{type:'button',className:'tsTry',onClick:()=>expand()},'试试切换'))):
         more?h(React.Fragment,null,
           h('label',null,areaGlyph('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6'),
-            h('input',{autoFocus:!auto.current,value:query,onChange:e=>search(e.target.value),placeholder:'搜索工作台','aria-label':'搜索工作台',
-              onKeyDown:e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&visible.length){e.preventDefault();choose(visible[0])}}})),
-          h('div',{className:'tsResults'},...visible.map(item=>option(item,true)),!visible.length&&h('p',null,'没有匹配的工作台')),
+            h('input',{autoFocus:!auto.current,value:query,onChange:e=>search(e.target.value),placeholder:t('search'),'aria-label':t('search'),
+              onKeyDown:e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&first){e.preventDefault();choose(first)}}})),
+          showChat&&option(chat,true),
+          h('div',{className:'tsResults',ref:results},...visible.map(item=>option(item,true)),!first&&h('p',null,t('none'))),
+          opened&&h('section',{className:'tsQuickModes'},h('div',null,t('closeMode')),
+            h(TabModes,{t,value:prefs.topClose,change:id=>{updateSwitchPrefs({topClose:id});open('row');focusTab()}})),
           h('footer',null,
             h('button',{type:'button',onClick:()=>{close();service.showMarket()}},h(MarketIcon,{name:'market',size:15}),'工作台主页'),
             h('button',{type:'button',onClick:()=>{close();window.dispatchEvent(new Event(settingsEvent))}},areaGlyph('M3 7h5m4 0h9M3 17h9m4 0h5M12 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0m4 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0',15),'切换设置'))):null
-      const overlay=box&&content&&require('react-dom').createPortal(h('div',{className:'tsPopup '+(guide?'tsGuide':'tsMenu'),
-        style:{left:cardX,top:box.bottom+5,width:cardWidth,'--ts-offset':box.x-cardX+'px'},ref:popup,role:'dialog',
-        'aria-label':guide?'首次切换工作台':'所有工作台',onPointerEnter:cancel,onPointerLeave:leave,
+      const overlay=box&&content&&require('react-dom').createPortal(h('div',{className:'tsPopup '+(actions?'tsActions':guide?'tsGuide':'tsMenu'),
+        style:{left:cardX,top:box.bottom+5,width:cardWidth,'--ts-offset':box.x-cardX+'px'},ref:popup,role:actions?'menu':'dialog',tabIndex:actions?-1:undefined,
+        'aria-label':actions?target.item.title:guide?'首次切换工作台':t('topMore'),onPointerEnter:cancel,onPointerLeave:leave,
         onKeyDown:guide?undefined:keyboard,onPointerDown:e=>e.stopPropagation()},content),layer)
       return h('div',{ref:slot,className:'tsSlot','data-mode':mode},header,overlay)
     }
@@ -8105,7 +9679,15 @@ return {draft,initial,storageKey}})()
             inWorkbench&&h('button',{type:'button',onClick:()=>{
               done()
               requestAnimationFrame(()=>window.dispatchEvent(new Event('dsh:top-guide')))
-            }},t('guide')))),
+            }},t('guide'))),
+          group(t('topScope'),'topScope',{opened:t('scope_opened'),all:t('scope_all')}),
+          prefs.topScope==='opened'?h('section',null,h('b',null,t('closeMode')),
+            h(TabModes,{t,value:prefs.topClose,change:id=>{
+              setPrefs({topClose:id})
+              if(inWorkbench)window.dispatchEvent(new Event('dsh:top-preview'))
+            }}),
+            h('p',{className:'tsModeHint','aria-live':'polite'},t('tabHint_'+prefs.topClose))):
+            h('p',{className:'tsModeHint'},t('tabHint_all'))),
         h(SidebarChoices,{items}),
         
         prefs.entry==='both'&&h(React.Fragment,null,
@@ -8226,7 +9808,7 @@ return {draft,initial,storageKey}})()
       const added=new Set(state.added)
       return [...new Set([...state.pinned,...added])].flatMap(id=>{
         const item=byId.get(id)
-        return id!==makerId&&added.has(id)&&item&&item.installed!==false&&typeof item.Component==='function'&&service.catalog.has(id)&&service.activationFor(item)!=='off'?[displayEntry(item)]:[]
+        return added.has(id)&&item&&item.installed!==false&&typeof item.Component==='function'&&service.catalog.has(id)&&service.activationFor(item)!=='off'?[displayEntry(item)]:[]
       })
     }
     // DSH also adds entries to state.pinned on ordinary opens. Only explicit
@@ -8427,7 +10009,7 @@ return {draft,initial,storageKey}})()
       const index=idx%Math.max(1,picks.length)
       React.useEffect(()=>{
         if(freeze||paused||hold||picks.length<2)return
-        const t=setInterval(()=>{if(!document.hidden)pick(i=>(i+1)%picks.length)},6500)
+        const t=setInterval(()=>{if(!document.hidden&&!document.querySelector(".wbTour"))pick(i=>(i+1)%picks.length)},6500)
         return ()=>clearInterval(t)
       },[freeze,paused,hold,picks.length,index])
       if(!picks.length)return null
@@ -8628,14 +10210,20 @@ return {draft,initial,storageKey}})()
     const whaleCopy = {
       zh: { switch: '切换工作台', chat: '会话', search: '搜索已安装的工作台', empty: '还没有可切换的工作台', none: '没有匹配的工作台', browse: '浏览工作台', find: '去工作台搜索', back: '返回切换栏', current: '当前', hover: '移入展开', reset: '恢复右下角', size: '大小', ready: '正在加载工作台…', page:'页',
         settingsTitle:'工作台设置',switchTab:'切换工作台',pinsTab:'侧栏置顶',pageTab:'工作台页面',closeSettings:'关闭设置',resetPage:'恢复本页默认',finish:'完成',previewBar:'预览切换栏',
+        topScope:'顶栏显示',scope_opened:'仅已打开',scope_all:'全部可用',closeMode:'关闭标签的方式',
+        topMore:'已安装的工作台和设置',returnToChat:'回会话',
+        close_hover:'悬停 ×',close_current:'当前 ×',close_context:'右键菜单',close_menu:'悬停菜单',
+        tabHint_hover:'移到标签上稍停，点击 × 关闭。也可以右键操作。',tabHint_current:'只在当前标签显示 ×。右键可关闭其他标签。',
+        tabHint_context:'右键单击标签，或按 Shift + F10 打开菜单。',tabHint_menu:'移到标签上，点小箭头或右键打开菜单。',tabHint_all:'显示全部可用工作台，按侧栏置顶顺序排列。',
+        rightClick:'右键查看关闭选项',tabActions:'标签操作',closeTab:'关闭该标签',closeOthers:'关闭其他标签',tabClosed:'已关闭',othersClosed:'已关闭其他标签',
         topTrigger:'展开方式',trigger_click:'点击展开',trigger_hover:'移入展开',trigger_expanded:'默认展开',
         pinEnable:'显示侧栏置顶',pinDisabled:'已隐藏图钉和置顶入口，重新开启后会恢复。',pinStyle:'置顶样式',pin_indent:'缩进列表',pin_flat:'平铺列表',pin_icons:'一行图标',
         pinMode:'展开方式',fold:'可收起',fixed:'始终展开',pinKeep:'常显图钉',pinList:'管理置顶',pinEmpty:'还没有置顶工作台',pinHelp:'点已启用工作台的图钉，把它放到侧栏。',pinOff:'在「侧栏置顶」开启后显示。',
-        foldPins:'收起置顶工作台',unfoldPins:'展开置顶工作台',prevPins:'上一组工作台',nextPins:'下一组工作台',pinned:'已置顶',pin:'置顶到侧边栏',unpin:'取消置顶',
+        foldPins:'收起置顶工作台',unfoldPins:'展开置顶工作台',prevPins:'上一组工作台',nextPins:'下一组工作台',pinned:'已置顶',
         removeTitle:'卸载「{name}」？',pinTab:'显示「已置顶」页',cardHint:'名称旁可收藏、置顶。点「打开」或卡片进入工作台。移到已安装卡片上可以卸载。',
-        createStudio:'创建你的工作台',welcome:'想用工作台做什么？',intro:'选一个现成的工具，或者从头搭一个。数据保存在这台电脑上。',guideCreate:'从一个想法开始',guideTry:'试试个人任务',guideSkip:'自己逛逛',guideInstall:'安装个人任务',guideOpen:'打开个人任务',guideWhy:'先把一件要做的事写下来',guideNext:'试试把今天的待办放进看板。安装后，你随时能在「已安装」里找到它。',guideReady:'打开后点「新建任务」，填上你今天要做的事。点「推进」就能把它移到下一列。',guideBack:'返回',
+        createStudio:'创建你的工作台',
         favorite:'收藏',unfavorite:'取消收藏',details:'查看详情',openCard:'打开',thirdParty:'第三方',
-        shortQf:'预览多平台排版',shortFb:'收集并合并用户反馈',shortMind:'梳理主题与分支',shortRoom:'在本机安排会议室排期',
+        shortQf:'预览多平台排版',shortFb:'收集并合并用户反馈',shortMind:'梳理主题与分支',shortRoom:'在本机安排会议室排期',shortWorkshop:'制作、试用和管理工作台',builtIn:'内置',
         removed:'已卸载',
         removePinned:'侧边栏的置顶入口会一起移除。',removeKeep:'收藏和草稿都会保留。',removeDrafts:'草稿会保留。',reinstall:'卸载后可在「发现」里重新安装。',
         entryType:'切换入口',topEntry:'顶部显示',floatEntry:'悬浮切换',sideEntry:'仅侧栏',guide:'查看引导',
@@ -8645,14 +10233,20 @@ return {draft,initial,storageKey}})()
         expandedGuide:'直接在顶部切换工作台或回到会话。' },
       en: { switch: 'Switch workbench', chat: 'Chat', search: 'Search installed workbenches', empty: 'No workbenches available', none: 'No matches', browse: 'Browse workbenches', find: 'Search catalog', back: 'Back', current: 'Current', hover: 'Open on hover', reset: 'Reset position', size: 'Size', ready: 'Loading workbenches…', page:'Page',
         settingsTitle:'Workbench settings',switchTab:'Switching',pinsTab:'Sidebar pins',pageTab:'Directory',closeSettings:'Close settings',resetPage:'Reset this tab',finish:'Done',previewBar:'Preview switcher',
+        topScope:'Show in top bar',scope_opened:'Open only',scope_all:'All available',closeMode:'Close tabs',
+        topMore:'Installed workbenches and settings',returnToChat:'Back to chat',
+        close_hover:'Hover ×',close_current:'Active ×',close_context:'Right-click',close_menu:'Hover menu',
+        tabHint_hover:'Hover briefly to show ×, or right-click a tab.',tabHint_current:'Only the active tab shows ×. Right-click to close others.',
+        tabHint_context:'Right-click a tab or press Shift + F10 for actions.',tabHint_menu:'Hover and click the arrow or right-click a tab.',tabHint_all:'Show all available workbenches with pinned items first.',
+        rightClick:'Right-click for close options',tabActions:'Tab actions',closeTab:'Close this tab',closeOthers:'Close other tabs',tabClosed:'Closed',othersClosed:'Closed other tabs',
         topTrigger:'Expand switcher',trigger_click:'Click',trigger_hover:'Hover',trigger_expanded:'Keep open',
         pinEnable:'Show sidebar pins',pinDisabled:'Pins are hidden. Turn them back on to restore your shortcuts.',pinStyle:'Pin layout',pin_indent:'Nested list',pin_flat:'Flat list',pin_icons:'Icon row',
         pinMode:'Visibility',fold:'Collapsible',fixed:'Always open',pinKeep:'Always show pin icons',pinList:'Manage pins',pinEmpty:'No pinned workbenches',pinHelp:'Pin an enabled workbench to keep it in the sidebar.',pinOff:'Enable sidebar pins to show this tab.',
-        foldPins:'Collapse pinned workbenches',unfoldPins:'Expand pinned workbenches',prevPins:'Previous workbenches',nextPins:'Next workbenches',pinned:'Pinned',pin:'Pin to sidebar',unpin:'Unpin from sidebar',
+        foldPins:'Collapse pinned workbenches',unfoldPins:'Expand pinned workbenches',prevPins:'Previous workbenches',nextPins:'Next workbenches',pinned:'Pinned',
         removeTitle:'Uninstall “{name}”?',pinTab:'Show the Pinned tab',cardHint:'Favorite or pin next to the name. Click Open or the card to launch. Hover over an installed card to uninstall.',
-        createStudio:'Create your workbench',welcome:'What would you like to do?',intro:'Use a tool below or build your own. Changes stay on this device.',guideCreate:'Start with an idea',guideTry:'Try personal tasks',guideSkip:'Explore on my own',guideInstall:'Install personal tasks',guideOpen:'Open personal tasks',guideWhy:'Write down a task',guideNext:'Install the tool, then open it to create a task. Find it in Installed.',guideReady:'Open the tool to add a task. Records stay on this device.',guideBack:'Back',
+        createStudio:'Create your workbench',
         favorite:'Favorite',unfavorite:'Remove from favorites',details:'View details',openCard:'Open',thirdParty:'Third party',
-        shortQf:'Preview post layouts',shortFb:'Collect feedback',shortMind:'Organize ideas',shortRoom:'Book meeting rooms',
+        shortQf:'Preview post layouts',shortFb:'Collect feedback',shortMind:'Organize ideas',shortRoom:'Book meeting rooms',shortWorkshop:'Build, try and manage workbenches',builtIn:'Built-in',
         removed:'Uninstalled',
         removePinned:'The sidebar shortcut will be removed. ',removeKeep:'Favorites and drafts will be kept.',removeDrafts:'Drafts will be kept.',reinstall:'You can reinstall it from Discover. ',
         entryType:'Switcher',topEntry:'Top bar',floatEntry:'Floating',sideEntry:'Sidebar only',guide:'Show guide',
@@ -8928,6 +10522,7 @@ return {draft,initial,storageKey}})()
         !stacked&&pages>1&&h('div',{className:'bwPages'},...Array.from({length:pages},(_,i)=>control(t('page')+' '+(i+1),()=>turn(i),null,{key:i,'aria-pressed':i===page}))))
       const anchor=hidden&&!mode?zoneStyle:mode?expandedStyle:style
       return h('div',{className:'bwFloatingLayer',popover:'manual',ref:layer},
+        h(TabUndo,{service,t,record:service.topTabs.undo}),
         hasZone&&h('div',{className:'bwZone',ref:zone,style:zoneStyle,'aria-hidden':true,'data-preview':settings}),
         h('div',{ref:root,hidden:prefs.entry!=='both',className:'dshWbWhale',style:anchor,'data-mode':mode||'rest','data-hidden':hidden&&!mode,'data-side':side,'data-top':top,
           onPointerDown:startDrag,onPointerMove:trackDrag,onPointerUp:endDrag,
@@ -8959,24 +10554,41 @@ return {draft,initial,storageKey}})()
       window.addEventListener('storage',refresh)
       return ()=>{window.removeEventListener(iconChanged,refresh);window.removeEventListener('storage',refresh)}
     }
+    function validIcon(data){
+      if(!data)return null
+      if(typeof data.image==='string'&&/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(data.image))return {image:data.image}
+      if(iconChoices.includes(data.shape)&&iconColors.includes(data.color))return {shape:data.shape,color:data.color}
+      return null
+    }
+    function readLocalIcon(item){
+      try{return validIcon(JSON.parse(localStorage.getItem(iconStorageKey(item))))}catch{return null}
+    }
+    function studioChoiceIcon(project){
+      return validIcon(Object.hasOwn(project,'draftIcon')?project.draftIcon:project.liveIcon)
+    }
+    function studioTile(project){
+      const choice=studioChoiceIcon(project)
+      if(choice?.image)return {src:choice.image}
+      if(!choice)return {color:project.spec.color}
+      const art=iconLibrary[choice.shape].art
+      const svg=art.includes('xmlns=')?art:art.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" ')
+      return {color:choice.color,src:'data:image/svg+xml,'+encodeURIComponent(svg)}
+    }
     function useSavedIcon(item){
       const raw=React.useSyncExternalStore(subscribeIcons,()=>{
         try{return item.id!=='chat'?localStorage.getItem(iconStorageKey(item)):null}catch{return null}
       })
       return React.useMemo(()=>{
         if(!raw)return null
-        try{
-          const data=JSON.parse(raw)
-          if(typeof data.image==='string'&&/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(data.image))return {image:data.image}
-          if(iconChoices.includes(data.shape)&&iconColors.includes(data.color))return {shape:data.shape,color:data.color}
-        }catch{}
+        try{return validIcon(JSON.parse(raw))}catch{}
         return null
       },[raw])
     }
     function IconFace({item,choice,size}){
+      if(!choice&&!item.studioBase)choice=studioCatalog.get(item.id)?.authoredIcon
       const dims=size?{width:size,height:size,borderRadius:Math.round(size*.26)}:{}
       if(choice?.image)return h('span',{className:'bwTile bwImage',style:dims},h('img',{alt:'',draggable:false,src:choice.image}))
-      const asset=choice?iconLibrary[choice.shape]:assetOf(item)
+      const asset=choice?iconLibrary[choice.shape]:item.studioBase||assetOf(item)
       if(!asset)return h('span',{className:'bwTile',style:dims},h(WorkbenchIcon,{entry:item,size:19,original:true}))
       const fill=choice?'linear-gradient(160deg,#ffffff38,transparent 65%,#0002),'+choice.color:asset.fill
       // Only bundled art may supply markup. User uploads are rasterized locally.
@@ -9000,9 +10612,9 @@ return {draft,initial,storageKey}})()
         return canvas.toDataURL('image/png')
       }finally{bitmap.close()}
     }
-    function IconEditor({item,close}){
+    function IconEditor({item,close,studio}){
       const saved=useSavedIcon(item)
-      const [draft,choose]=React.useState(saved)
+      const [draft,choose]=React.useState(studio?studio.choice:saved)
       const [error,warn]=React.useState('')
       const [busy,wait]=React.useState(false)
       const dialog=React.useRef(null),input=React.useRef(null)
@@ -9022,6 +10634,10 @@ return {draft,initial,storageKey}})()
         finally{wait(false)}
       }
       const save=()=>{
+        if(studio){
+          try{studio.save(draft);close()}catch(err){warn(err.message)}
+          return
+        }
         try{
           if(draft)localStorage.setItem(iconStorageKey(item),JSON.stringify(draft))
           else localStorage.removeItem(iconStorageKey(item))
@@ -9029,15 +10645,16 @@ return {draft,initial,storageKey}})()
         window.dispatchEvent(new Event(iconChanged))
         close()
       }
-      const base=assetOf(item)?.key
+      const base=studio?null:assetOf(item)?.key
       const shape=draft?.shape||(iconChoices.includes(base)?base:'pr')
       const color=draft?.color||iconColors[0]
       const button=(label,action,attrs={},children=label)=>h('button',{type:'button',onClick:action,...attrs},children)
-      return h('dialog',{ref:dialog,className:'bwIconEdit','aria-label':'更换图标','data-window-drag-exclude':true,
-        onCancel:e=>{e.preventDefault();close()},onClick:e=>{if(e.target===dialog.current)close()}},
+      const title=studio?.title||'更换图标'
+      return h('dialog',{ref:dialog,className:'bwIconEdit','aria-label':title,'aria-modal':true,'data-window-drag-exclude':true,
+        onCancel:e=>{e.preventDefault();if(!busy)close()},onClick:e=>{if(!busy&&e.target===dialog.current)close()}},
         h('div',null,
-          h('header',null,h('strong',null,'更换图标'),button('×',close,{'aria-label':'关闭'})),
-          h('section',null,h(IconFace,{item,choice:draft}),h('div',null,h('b',null,item.title),h('small',null,'仅在本机显示'))),
+          h('header',null,h('strong',null,title),button('×',close,{'aria-label':'关闭',disabled:busy})),
+          h('section',null,h(IconFace,{item,choice:draft}),h('div',null,h('b',null,item.title),h('small',null,studio?.hint||'仅在本机显示'))),
           h('fieldset',{disabled:busy},
             h('div',{className:'bwShapes'},...iconChoices.map(key=>button(iconLibrary[key].short,()=>select({shape:key,color}),{
               key,'data-shape':key,'aria-pressed':!draft?.image&&shape===key&&!!(draft||base===shape),'aria-label':iconLibrary[key].short,title:iconLibrary[key].short},
@@ -9047,7 +10664,7 @@ return {draft,initial,storageKey}})()
             h('div',{className:'bwFile'},button(busy?'读取中…':'上传图片',()=>input.current.click()),h('small',null,'PNG、JPG、WebP，最大 5 MB'),
               h('input',{ref:input,type:'file',hidden:true,accept:'image/png,image/jpeg,image/webp',onChange:upload}))),
           error&&h('p',{role:'alert'},error),
-          h('footer',null,button('恢复默认',()=>select(null),{disabled:busy}),button('取消',close),button('保存',save,{className:'bwSave',disabled:busy}))))
+          h('footer',null,button('恢复默认',()=>select(null),{disabled:busy}),button('取消',close,{disabled:busy}),button('保存',save,{className:'bwSave',disabled:busy}))))
     }
 
     const css = `
@@ -9640,11 +11257,6 @@ body:has(>.rsRegion,>.paMarkLayer) .bwFloatingLayer[popover]{display:none!import
 .dshWbBody[data-float=yes] .vfHead .vfTitle{cursor:grab}
 .dshWbBody[data-adjusting=move] .vfHead .vfTitle{cursor:grabbing}
 .dshWbBody[data-noting] [data-composer-input] [data-quote-preview]{border-radius:9px}
-.dshWbBody[data-float=yes]:not([data-mini]) .vPrivacy{isolation:isolate;position:relative}
-.dshWbBody[data-float=yes]:not([data-mini]) .vPrivacy::before{
-  content:"";position:absolute;inset:-22px -22px -10px;pointer-events:none;z-index:-1;
-  background:linear-gradient(to bottom,transparent,var(--dsw-alias-bg-base,Canvas) 20px)
-}
 @media(max-width:845px){
  .dshWbBody[data-note-writing][data-float=yes]>.dshWbConversation,body:has(.dshWbBody[data-note-writing])>.vnTools{visibility:hidden!important;pointer-events:none}
 }
@@ -9760,7 +11372,7 @@ body:has(.dshWbFrame[data-dsh-workbench-active]) [data-sidebar-opener]~[data-dsh
 }
 @container rvPane (max-width:540px){.paBar .vQuote span{display:none}}
 
-.vpCurrent,.vpPanel button,.vpSearch,.vpPanel header,.vpPanel .vpLegend{display:flex;align-items:center}
+.vpCurrent,.vpPanel button{display:flex;align-items:center}
 .vpCurrent{min-width:0;max-width:38%;gap:5px;padding-right:10px;border-right:1px solid var(--dsw-alias-border-l2);margin-right:4px;color:var(--dsw-alias-label-secondary)}
 .vpCurrent svg,.vpPanel svg{flex:none}
 .vpCurrent span,.vPrivacy>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -9774,24 +11386,6 @@ body:has(.dshWbFrame[data-dsh-workbench-active]) [data-sidebar-opener]~[data-dsh
 .vpPanel .vpIcon{width:26px;height:26px;padding:0;justify-content:center;color:var(--vp-sub)}
 .vpPanel input{min-width:0;flex:1;padding:0;font-size:13px;user-select:text;-webkit-user-select:text}
 .vpPanel input::placeholder{color:var(--vp-sub)}
-.vpSearch,.vpPanel header{height:46px;gap:10px;flex:none;padding:0 12px 0 18px;border-bottom:1px solid var(--vp-line)}
-.vpSearch>svg,.vpFolder>svg{color:var(--vp-sub)}
-.vpPanel small,.vpPanel .vpLegend{font-size:12px;color:var(--vp-sub)}
-.vpPanel .vpLegend{gap:6px;padding:10px 10px 5px;font-weight:450}
-.vpPanel .vpEmpty{height:100%;min-height:80px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--vp-sub)}
-.vpPanel[data-creating=true]{width:min(345px,100vw - 16px)}
-.vpPanel header{padding:0 12px;gap:5px}
-.vpPanel header strong{flex:1;font-weight:550;font-size:14px}
-.vpForm{display:flex;flex-direction:column;padding-bottom:12px}
-.vpForm label{display:flex;flex-direction:column;gap:7px;margin:14px 18px 6px}
-.vpForm label input{flex:none;height:38px;padding-inline:10px;border:1px solid var(--vp-line);border-radius:8px;background:color-mix(in srgb,var(--vp-ink) 2%,transparent)}
-.vpForm label input:focus{border-color:var(--vp-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--vp-accent) 12%,transparent)}
-.vpPanel .vpForm small{margin:2px 18px 16px}
-.vpPanel .vpForm button.vpConfirm{background:var(--vp-ink);color:var(--vp-fill);margin:0 18px 5px;justify-content:center}
-.vpPanel .vpForm button.vpConfirm:not(:disabled):hover{opacity:.87}
-.vpPanel .vpForm button.vpFolder{justify-content:center;color:var(--vp-sub);margin:0 18px}
-.vpPanel .vpError{padding:1px 18px 14px;color:var(--dsw-alias-state-error,#e25d53);font-size:12px}
-
 .dshWbBody[data-review-view=notes][data-float=yes]>.dshWbConversation{
   position:absolute;inset:auto;left:var(--vf-x);top:var(--vf-y);width:var(--vf-w);height:var(--vf-h);margin:0;
   min-width:0;min-height:0;box-sizing:border-box;z-index:15;visibility:visible;pointer-events:auto;overflow:hidden;
@@ -9811,32 +11405,66 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .vfSwitch{margin-right:auto;min-width:0;max-width:calc(100% - 130px)}
 .vfHead .vfTitle{height:29px;padding:0 8px 0 11px;width:auto;max-width:100%;border-radius:15px;gap:5px;font-size:13px;font-weight:500;background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);color:var(--dsw-alias-label-primary)}
 .vfTitle i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-state-business-primary)}
-.vfTitle>span,.vfPanel button>span,.vfPanel header strong,.vfPanel button>small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vfTitle>span,.vfPanel button>span,.vfPanel button>small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vfTitle svg{flex:none;color:var(--dsw-alias-label-secondary)}
 .vfResize{position:absolute;bottom:0;right:0;width:21px;height:21px;display:flex;align-items:flex-start;justify-content:flex-start;cursor:nwse-resize;z-index:1400;touch-action:none;opacity:0;pointer-events:auto;user-select:none;-webkit-app-region:no-drag}
 .vfResize svg{pointer-events:none}
 .vfResize:hover,.vfResize:active{opacity:.65}
-.vfPanel.vpPanel{width:min(291px,100vw - 16px);padding:5px;outline:none;box-shadow:0 8px 28px #0002,0 1px 5px #0001;border-radius:15px;overscroll-behavior:contain;scrollbar-width:thin}
-.vfPanel.vpPanel[data-creating=true]{width:min(312px,100vw - 16px);padding:0}
-.vfPanel.vpPanel :is(.vfAction,.vpChat){font-size:13px;min-height:31px;width:100%;gap:8px;padding:5px 9px;border-radius:9px}
-.vfPanel button>span{flex:1}
-.vfPanel button>small{max-width:38%;font-size:11px}
-.vfPanel.vpPanel .vpChat[aria-current=true]{background:color-mix(in srgb,var(--vp-ink) 10%,transparent)}
-.vfPanel .vfAction>svg:last-child{color:var(--vp-sub)}
-.vfPanel section{position:relative;flex:none;padding-top:6px;margin-top:6px}
-.vfPanel section:before{content:'';position:absolute;top:0;left:8px;right:8px;height:1px;background:var(--vp-line)}
-.vfPanel.vpPanel .vpLegend{font-size:12px;padding:5px 9px 3px}
-.vfPanel.vpPanel>header,.vfPanel .vpSearch{height:38px;padding:0 4px 4px;gap:6px;margin-bottom:4px}
-.vfPanel.vpPanel>header strong{font-size:13px}
-.vfPanel.vpPanel .vpEmpty{min-height:54px}
-.vfPanel.vpPanel .vpError{padding:8px 12px}
+.vfPanel.vpPanel{width:min(292px,100vw - 16px);outline:none;border-radius:13px;overflow:hidden;
+  border-color:color-mix(in srgb,var(--vp-ink) 16%,transparent);background:var(--vp-fill);
+  box-shadow:0 5px 28px color-mix(in srgb,var(--dsw-alias-bg-mask-1) 70%,transparent);font-size:13px}
+.vpPanel button.vpNew{margin:11px 11px 5px;padding:0;flex:none;height:36px;justify-content:center;gap:6px;font-weight:550;border-radius:9px;
+  background:color-mix(in srgb,var(--vp-ink) 20%,var(--vp-fill));border:1px solid color-mix(in srgb,var(--vp-ink) 14%,transparent)}
+.vpPanel button.vpNew:not(:disabled):hover{background:color-mix(in srgb,var(--vp-ink) 26%,var(--vp-fill))}
+.vpTree{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--vp-line) transparent;padding:1px 10px 8px;scroll-padding:5px 0}
+.vpTree .vfAction,.vpTree .vpChat{width:100%;height:30px;gap:7px;padding:0 8px;line-height:1.4}
+.vpTree .vpChat{padding:0 9px 0 31px}
+.vpTree button>span:not(.bwTile){min-width:0;flex:1}
+.vpTree button>small{flex:none;max-width:38%;font-size:11px;color:var(--vp-accent)}
+.vpTree button.vpChat[aria-current=true]{background:color-mix(in srgb,var(--vp-ink) 15%,transparent);font-weight:500}
+.vpTree button.vpChat[data-located=true]{background:color-mix(in srgb,var(--vp-accent) 19%,transparent);outline:1px solid color-mix(in srgb,var(--vp-accent) 49%,transparent);outline-offset:-1px}
+.vpTree .vpShortcuts{margin-bottom:4px}
+.vpTree .vpRelated{height:32px;font-weight:500}
+.vpRelated>svg{color:var(--vp-sub)}
+.vpRelated[aria-expanded=false]>svg{transform:rotate(-90deg)}
+.vpQuick,.vpTools,.vpBranch,.vpInput{display:flex;align-items:center;border-radius:8px}
+.vpQuick{gap:4px;padding-right:4px}
+.vpQuick .vpChat{padding-right:4px;flex:1}
+.vpQuick .vpSource{display:block;max-width:34%;height:25px;padding:0 5px;line-height:1.5;font-size:11.5px;color:var(--vp-sub);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.vpTree .vpAllRelated{padding-left:31px;gap:4px;height:29px;color:var(--vp-sub);font-size:12px}
+.vpTools{height:32px;gap:2px;padding:0 2px 0 8px;color:var(--vp-sub)}
+.vpTools strong{font-weight:500;flex:1}
+.vpTools .vpIcon{height:29px;width:29px}
+.vpPanel .vpIcon[aria-expanded=true],.vpPanel .vpChip,.vpPanel .vpOptions [aria-pressed=true]{color:var(--vp-accent);background:var(--vp-hover)}
+.vpTree .vpFolderName{flex:1;height:32px;font-size:14px;gap:8px;padding-right:1px}
+.vpFolderName>svg{color:var(--vp-sub)}
+.vpFolderName[aria-expanded=true]>svg{color:var(--vp-accent)}
+.vpBranch>.vpIcon{margin-right:2px}
+.vpTree .vpBlank,.vpTree .vpFolder{color:var(--vp-sub);font-size:12px}
+.vpBranch:is(:hover,:focus-within),.vpQuick:is(:hover,:focus-within){background:var(--vp-hover)}
+.vpTree :is(.vpFolderName,.vpQuick .vpChat):not(:disabled):hover{background:none}
+@media(hover:hover) and (pointer:fine){.vpBranch:not(:hover,:focus-within)>.vpIcon{opacity:0;pointer-events:none}}
+.vpTree .vpInput{margin:2px 2px 5px;gap:5px;padding:3px 3px 3px 9px;background:var(--vp-hover);border:1px solid var(--vp-line)}
+.vpInput:focus-within{border-color:var(--vp-accent)}
+.vpInput>.vpIcon{width:24px;height:24px}
+.vpInput>svg{color:var(--vp-sub)}
+.vpInput>.vpConfirm:not(:disabled){color:var(--vp-accent)}
+.vpOptions{padding:3px;border-radius:8px;background:var(--vp-hover);margin:2px 0 6px}
+.vpTree .vpChip{max-width:96%;height:25px;margin:1px 0 5px 4px;font-size:12px;gap:5px;padding:0 8px}
+.vpTree .vpEmpty,.vpTree .vpStatus,.vpTree .vpError{text-align:center;color:var(--vp-sub);padding:12px 5px;font-size:12px}
+.vpTree .vpError{color:var(--dsw-alias-state-error)}
+.vpTree .vpEmpty button{display:inline-flex;padding:4px 6px;color:var(--vp-accent)}
+.vpTree .vpAnnounce{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.dshWbBody button.vpCurrent{appearance:none;cursor:pointer;font:inherit;background:none;border:0;border-radius:6px;padding:3px 5px;margin:0 6px 0 0}
+.dshWbBody button.vpCurrent:is(:hover,:focus-visible,[aria-expanded=true]){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dshWbBody .vpCurrent svg:last-child{color:var(--dsw-alias-label-tertiary)}
+.vfHead .vfTitle[aria-expanded=true]>svg{transform:rotate(180deg)}
 .dshWbBody[data-chat=yes] .dshWbConversation [data-slot="conversation.header"],.dshWbBody[data-chat=yes] [data-content-phase=hero] .vpCurrent{display:none!important}
 .dshWbBody[data-chat=yes]:not([data-float]) .vfHead{cursor:default;border-bottom:1px solid var(--dsw-alias-border-l2)}
 .dshWbBody[data-chat=yes]>.dshWbConversation{position:relative}
-.dshWbBody[data-chat=yes] .vfSwitch{max-width:calc(100% - 80px)}
-.dshWbBody[data-chat=yes] .vfHead .vfTitle{height:28px;background:none;font-size:12px;padding-inline:7px;color:var(--dsw-alias-label-secondary)}
+.dshWbBody[data-chat=yes] .vfSwitch{max-width:calc(100% - 113px)}
+.dshWbBody[data-chat=yes] .vfHead .vfTitle{height:29px;background:none;font-size:13px;border-radius:8px;padding-inline:8px;gap:7px;color:var(--dsw-alias-label-primary)}
 .dshWbBody[data-chat=yes] .vfHead .vfTitle:is(:hover,[aria-expanded=true]){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
-.vfPanel .vfAction svg:first-child{color:var(--vp-ink)}
 .dshWbBody[data-glance] .dshWbConversation [data-slot="conversation.session"],.dshWbBody[data-glance] [data-composer-dock],.dshWbBody[data-glance] .vPrivacy{display:none!important}
 .dshWbBody[data-glance] .dshWbConversation :is([data-conversation-content],[data-conversation-scroll],[data-composer-seat],[data-slot="conversation.composer.bar"]>div,[data-composer-seat] [class*="_composerStack"],[data-slot="main.conversation"]>div,.dshWbConversation>div:first-child>div,.dshWbConversation>div:first-child>div>div){
   box-shadow:none!important;height:auto!important;min-height:0!important;max-height:none!important;background:transparent!important;flex:0 0 auto!important;margin:0!important;padding:0!important;width:100%!important;border:0!important;overflow:visible!important
@@ -9991,10 +11619,34 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .vaSuggestion.wbRename .vaMeta button{margin-right:-6px;padding-inline:7px}
 .vaSuggestion.wbRename .wbChange{display:flex;align-items:center;gap:11px;padding:14px 0 18px;font-size:15px}
 .vaSuggestion.wbRename .wbChange span{color:var(--va-muted)}
+.vaSuggestion.wbRename .wbChange :is(span,strong){min-width:0;overflow-wrap:anywhere}
+.vaSuggestion.wbRename .vaFooter{flex-wrap:wrap;row-gap:6px}
+.vaSuggestion.wbRename .vaFooter button{margin-inline-start:auto}
 .vaSuggestion.wbRename .wbChange svg{flex:none;color:var(--va-muted)}
 .vaSuggestion.wbRename .wbChange strong{font-weight:550;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 11%,transparent);padding:4px 9px;border-radius:7px}
 .vaSuggestion.wbRename .vaFooter button{font-size:13px}
 .vaSuggestion.wbRename [data-map=undo]{border:1px solid var(--va-line)}
+.vaSuggestion.wbRemoval .vaMeta>span:last-child{flex:none}
+.wbRemoval ul{margin:7px 0 9px;padding:0;max-height:200px;overflow:auto}
+.wbRemoval li{display:flex;align-items:baseline;gap:10px;justify-content:space-between;padding:7px 0;overflow-wrap:anywhere;font-size:14px}
+.wbRemoval li+li{border-top:1px solid var(--va-line)}
+.wbRemoval li span span,.wbRemoval li small,.wbRemoval .wbOutside{color:var(--va-muted);font-size:12px}
+.wbRemoval li small{flex:none}
+.wbRemoval .wbOutside{margin-bottom:8px;color:var(--dsw-alias-label-primary)}
+.vaSuggestion.wbRemoval .vaFooter button{margin-inline-start:0}
+.vaSuggestion.wbRemoval [data-map=remove]{color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 74%,var(--dsw-alias-label-primary));background:color-mix(in srgb,currentColor 10%,transparent)}
+.vaSuggestion.wbRemoval [data-map=remove]:not(:disabled):hover{background:color-mix(in srgb,currentColor 20%,transparent)}
+@container proposal (max-width:340px){.vaSuggestion.wbRemoval .vaState{flex-basis:100%}}
+.vaSuggestion.wbBatch{padding:12px 14px 10px}
+.wbBatch ol{list-style:none;margin:8px 0 0;padding:0;max-height:260px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.wbBatch li{display:flex;align-items:baseline;gap:9px;padding:9px 0;border-top:1px solid var(--va-line);font-size:13px;line-height:1.55}
+.wbBatch li>div,.wbBatch textarea{flex:1;min-width:0;white-space:pre-wrap;user-select:text}
+.wbBatch li>span,.wbBatch small{font-size:12px;color:var(--va-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.wbBatch textarea{padding:6px 8px;border-radius:6px;font:inherit;color:inherit;border:1px solid var(--va-line);background:var(--dsw-alias-bg-base);resize:vertical}
+.wbBatch .vaFooter{border-top:1px solid var(--va-line);padding-top:8px;flex-wrap:wrap}
+.wbBatch .vaFooter button{margin-inline-start:auto}
+.wbBatch .vaFooter button:disabled{opacity:.5;cursor:default}
+@container proposal (max-width:300px){.wbBatch li{flex-wrap:wrap;gap:3px 7px}.wbBatch small{flex-basis:100%;padding-left:14px}.wbBatch .vaState{flex-basis:100%}}
 .vaSuggestion.wbInbox{padding-bottom:7px}
 .vaSuggestion.wbInbox button.vaMeta{width:calc(100% + 12px);margin-inline:-6px;padding-inline:6px;text-align:left;border-radius:7px}
 .vaSuggestion.wbInbox .wbStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:7px 0 5px}
@@ -10075,15 +11727,6 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
  @keyframes vaAppear{from{opacity:.1;transform:translateY(3px)}}
 }
 
-.vlScope .vlTarget{
-  display:flex;align-items:center;gap:5px;min-width:0;height:23px;padding:1px 6px;margin-left:-4px;
-  color:inherit;background:transparent;border:none;appearance:none;font:inherit;border-radius:6px;
-  cursor:pointer;-webkit-app-region:no-drag
-}
-.vlScope .vlTarget:is(:hover,[aria-expanded=true]){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
-.vlScope .vlTarget>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vlScope .vlTarget>:is(svg,img){flex:none}
-.vlScope .vlTarget:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
 .vMenu.paMenu .vlHelp{max-width:232px;padding:7px 9px;line-height:1.55;white-space:normal}
 .vlAction .vaAfter strong{display:block;margin-bottom:5px;font-weight:590}
 .vlAction .vlSnippet{max-height:8em;font-size:13px}
@@ -10096,19 +11739,14 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
   display:flex;min-width:0;flex:0 0 auto;align-items:center;margin-inline:0;justify-content:flex-start
 }
 .vlInline{display:flex;min-width:0;font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary)}
-.vlInline .vlTarget{height:28px;gap:5px;margin:0;padding:0 6px}
-.vlInline .vlTarget>svg:last-child{color:var(--dsw-alias-label-secondary)}
-@container vlRow (max-width:415px){.vlInline .vlPlatform{display:none}}
-@container vlRow (max-width:340px){.vlInline .vlTarget{padding-inline:3px;gap:3px;font-size:12px}}
 /* The native Office shortcuts stay in full conversations. Confine this
    compact treatment to panes where the extra shortcuts would not fit. */
 @container vlRow (max-width:640px){
  .dshWbConversation [class*="_heroOptions"]:has(.vlInline) :is([data-plugin="dsh-ppt-composer"],[data-plugin="dsh-desktop-office"]){display:none!important}
 }
-@container vlRow (max-width:370px){
- .dshWbConversation [class*="_heroWorkspaceRow"]:has(.vlInline)>button:first-child{max-width:33%}
+@container vlRow (max-width:405px){
+ .dshWbConversation [class*="_heroWorkspaceRow"]:has(.vlInline)>button:first-child{max-width:min(38%,8.6em)}
  .dshWbConversation [class*="_heroWorkspaceRow"]:has(.vlInline) button{padding-inline:4px;gap:3px}
- .vlInline .vlTarget{max-width:94px}
  .dshWbConversation [class*="_heroWorkspaceRow"]:has(.vlInline) button{font-size:12px}
 }
 
@@ -10202,13 +11840,6 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .dirOptions button small,.dirAsk aside,.dirOptions [data-draft=cancel]{color:var(--dsw-alias-label-secondary);font-size:12px}
 .dirOptions [data-draft=cancel]{border-color:transparent;background:none}
 .dirOptions button:disabled{opacity:.55}
-.dirQuote{gap:5px;white-space:nowrap}
-@container workbench-conversation (max-width:482px){
- .dshWbConversation [class*="_heroWorkspaceRow"] .vlInline button.dirQuote{font-size:0;gap:0;width:28px;justify-content:center}
-}
-@container workbench-conversation (max-width:390px){
- .dshWbConversation [class*="_heroWorkspaceRow"] .vlInline button.tryButton{font-size:0;gap:0;width:28px;justify-content:center}
-}
 .dirFrom{font-size:12px;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:6px}
 @media(max-width:570px){.dirOptions{gap:6px}.dirOptions button{padding:7px 9px}.dirOptions [data-draft=cancel]{padding:6px}}
 .smReceipt header .dirFrom:not(.bwTile){flex:0 0 auto;min-width:auto}
@@ -10380,30 +12011,112 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .doLine{display:grid;grid-template-columns:24px minmax(0,1fr) auto auto;gap:9px;align-items:center;padding:12px 0}
 .doLine+.doLine{border-top:1px solid var(--dsw-alias-border-l2)}
 .doLine strong{font-size:14px;font-weight:560}
-.deskOptions .doLine button,.tryMenu button,.tryProblem{font:inherit;cursor:pointer;text-align:left;background:transparent;border:0;color:inherit}
+.deskOptions .doLine button{font:inherit;cursor:pointer;text-align:left;background:transparent;border:0;color:inherit}
 .deskOptions .doLine button{font-size:12px;white-space:nowrap;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;padding:6px 9px;line-height:1.4}
 .deskOptions .doLine button:last-child{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-background-default,#171719)}
 .deskOptions .doLine button:hover{filter:brightness(.9);box-shadow:0 0 0 1px var(--dsw-alias-border-l2)}
 @media (prefers-color-scheme:light){.deskOptions .doLine button:last-child{color:#fff;background:#252529}}
 @container (max-width:440px){.doLine{grid-template-columns:24px auto auto minmax(0,1fr)}.doLine>div:nth-child(2){grid-column:2/-1}.doLine button:nth-last-child(2){grid-column:2}.doLine button:last-child{grid-column:3}.doLine button{grid-row:2}}
-.tryDesk{flex:none;position:relative;margin-left:auto;display:inline-flex}
-.tryDesk .tryButton{white-space:nowrap;gap:5px;color:var(--dsw-alias-label-secondary)}
-.tryMenu,.tryProblem{position:absolute;bottom:calc(100% + 8px);right:0;z-index:15;color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);background:#29292c;box-shadow:0 8px 26px #0003,0 1px 4px #0001;border-radius:14px;padding:5px;width:min(247px,calc(100vw - 72px));white-space:normal}
-@media (prefers-color-scheme:light){.tryMenu,.tryProblem{background:#fff}}
-.tryMenu>div,.tryMenu button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:9px 10px;gap:9px}
-.tryMenu>div{color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500}
-.tryMenu>div span{font-size:11px;font-weight:400;opacity:.86}
-.tryMenu button{border-radius:9px;font-size:13px;line-height:1.4}
-.tryMenu button svg{opacity:.55}
-.tryMenu button:hover,.tryMenu button:focus-visible{background:color-mix(in srgb,currentColor 9%,transparent)}
-.tryProblem{font-size:12px;padding:10px}
-.vlScope:has(.tryDesk){overflow:visible;position:relative;z-index:4;max-width:100%;flex-wrap:wrap;row-gap:2px}
-.vlScope:has(.tryMenu){z-index:25}
-@media(max-width:530px){.vlScope:has(.tryDesk){gap:2px}.vlScope:has(.tryDesk) .vpCurrent{max-width:63px}.vlScope:has(.tryDesk) .vlTarget{font-size:11px;padding-inline:3px}}
-.vlScope .duoBadge,.duoCancel{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:5px;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:19px}
+/* Keep the two actions together. A blank chat also shares this row with the
+   native mode picker, so use its available width rather than the window. */
+[data-quote-preview][data-workbench-quote]{
+  color:var(--dsw-alias-label-primary);padding:1px 5px;gap:5px;border-radius:6px;
+  background:color-mix(in srgb,currentColor 6%,transparent)
+}
+[data-quote-preview][data-workbench-quote]:is(:hover,:focus-within){
+  background:color-mix(in srgb,currentColor 10%,transparent)
+}
+[data-workbench-quote] [data-quote-preview-text]>[aria-hidden]:first-child{
+  padding-inline-end:6px;margin-inline-end:2px;border-inline-end:1px solid var(--dsw-alias-border-l2)
+}
+.dshWbConversation .vlScope:has(.tryDesk){align-items:center;flex-wrap:nowrap;gap:8px}
+.dshWbConversation .vlScope .tryDesk{display:flex;margin-inline-start:auto;flex:none;align-items:center}
+.dshWbConversation .vlScope .vlTarget{
+  display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:28px;margin:0;
+  padding:0 6px;gap:6px;white-space:nowrap;flex:none;cursor:pointer;-webkit-app-region:no-drag;
+  background:transparent;border:none;appearance:none;border-radius:6px;
+  color:var(--dsw-alias-label-secondary);font:inherit;font-weight:400
+}
+.dshWbConversation .vlScope .vlTarget:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.dshWbConversation .vlScope .dirQuote .bwTile{flex:none}
+.dshWbConversation .vlScope .dirQuote:disabled{opacity:.6;cursor:wait}
+.dshWbConversation .vlScope .dirQuote:not(:disabled):hover{
+  background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)
+}
+.dshWbConversation .vlScope .tryButton{
+  color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 88%,var(--dsw-alias-label-primary));
+  gap:4px;font-weight:500
+}
+.dshWbConversation .vlScope .tryButton:is(:hover,[aria-expanded=true]){
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent)
+}
+.dshWbConversation .vlScope .vlTarget:not(:disabled):active{background:var(--dsw-alias-interactive-bg-active)}
+.dshWbConversation .vlScope .quoteBrief{display:none}
+.dshWbConversation .vPrivacy.vlScope:has(.tryDesk) button.vpCurrent{max-width:46%;height:28px}
+.dshWbConversation .vlInline:has(.tryDesk){flex:1 0 auto}
+.dshWbConversation [class*="_heroOptions"]:has(.vlInline .tryDesk){flex:1 0 auto}
+@container vlRow (max-width:405px){
+  .dshWbConversation [class*="_heroWorkspaceRow"] .vlInline button.dirQuote{padding-inline:3px;gap:5px}
+}
+@container vlRow (max-width:350px){
+  .dshWbConversation .vlInline:has(.tryDesk){gap:4px}
+  .dshWbConversation .vlInline .dirQuote .quoteFull{display:none}
+  .dshWbConversation .vlInline .dirQuote .quoteBrief{display:inline}
+}
+@container vlRow (max-width:322px){
+  .dshWbConversation .vlInline .tryDesk{margin-inline-end:-6px}
+  .dshWbConversation .vlInline .tryButton{width:28px}
+  .dshWbConversation .vlInline .tryButton span{display:none}
+}
+@container workbench-conversation (max-width:358px){
+  .dshWbConversation .vPrivacy .dirQuote .quoteFull{display:none}
+  .dshWbConversation .vPrivacy .dirQuote .quoteBrief{display:inline}
+}
+/* Use the conversation's measured width, including while dragging or docking.
+   The native input card extends 16px past the text column on either side. */
+.dshWbBody[data-chat=yes]:not([data-glance]) .dshWbConversation [data-conversation-content]{
+  --dsh-chat-content-width-resolved:var(--dsh-chat-user-width,clamp(680px,calc(var(--dsh-conversation-viewport-width) * .88),920px))
+}
+.dshWbConversation [data-chat-flow] :is(.vaSuggestion.wbInbox,.vaSuggestion.wbRename,.vaSuggestion.wbBatch,.smReceipt[data-target=feedback],.smReceipt[data-target=qf]){
+  box-sizing:border-box;width:100%;max-width:100%;overflow-wrap:anywhere
+}
+/* The host's translucent sticky area starts at the top of the input. Our
+   toolbar occupies that space too, so keep its full width opaque. */
+.dshWbConversation [data-phase=active] [data-composer-seat]:has(.studioReturn),
+.dshWbBody[data-chat=yes]:not([data-glance]) .dshWbConversation [data-phase=active] [data-composer-seat]{
+  background:var(--dsw-alias-bg-base);padding-block-start:6px;flex-shrink:0
+}
+.dshWbConversation [data-phase=active] [data-composer-seat]:has(.studioReturn)::before,
+.dshWbBody[data-chat=yes]:not([data-glance]) .dshWbConversation [data-phase=active] [data-composer-seat]::before{
+  content:"";position:absolute;inset:-12px 0 100%;pointer-events:none;
+  background:linear-gradient(transparent,var(--dsw-alias-bg-base))
+}
+.dshWbConversation [data-composer-seat] .vPrivacy{
+  box-sizing:border-box;width:calc(100% - 2 * (var(--dsh-composer-side-clearance) + 16px));max-width:var(--dsh-chat-content-width);
+  margin:0 auto 4px;min-width:0;gap:7px;flex-wrap:nowrap
+}
+.dshWbConversation .vPrivacy button.vpCurrent{flex:0 1 auto;min-width:54px;margin:0 2px 0 -5px}
+.studioReturn{display:flex;gap:2px;align-items:center;min-width:0}
+.studioReturn button{border:0;border-radius:6px;background:transparent;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-width:0;padding:4px;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px}
+.studioReturn button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.studioReturn button.studioBack{margin-left:-4px}
+.studioReturn svg{flex:none}
+.studioBack span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@container workbench-conversation (max-width:460px){
+  .dshWbConversation [data-conversation-content]{--dsh-composer-side-clearance:10px}
+  .dshWbConversation [data-composer-seat] .vPrivacy{gap:4px}
+  .dshWbConversation .duoForm{grid-template-columns:100%}
+}
+@container workbench-conversation (max-width:365px){
+  .dshWbConversation .smReceipt[data-target=feedback]{padding:10px}
+  .dshWbConversation .smReceipt[data-target=feedback] header{gap:4px}
+}
+.wbQuestion{display:flex;gap:6px;align-items:center;max-width:100%;margin:4px 0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.5}
+.wbQuestion button{border:0;border-radius:6px;padding:4px 9px;cursor:pointer;flex:none;font:inherit;color:inherit;background:transparent}
+.wbQuestion button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.wbQuestion button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary)}
+.vlScope .duoBadge{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:5px;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:19px}
 .vlInline .duoBadge{padding-inline:6px;font-size:13px;color:inherit}
-.duoCancel{cursor:pointer;color:inherit;background:transparent;border:0;padding:1px;border-radius:4px}
-.duoCancel:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .duoChoices.dirOptions{gap:7px;margin:6px 0 3px}
 .duoChoices.dirOptions button{font-size:12px;min-height:30px;padding:5px 9px;border-radius:8px}
 .duoForm{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px 12px;padding-top:10px}
@@ -10561,15 +12274,19 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .tsGuide footer .tsTry:hover{background:#497be0;color:#fff}
 .bwSettings .tsHint{margin:6px 0 12px;color:var(--dsw-alias-label-secondary);font-size:12px}
 .bwSettings .tsHint button{color:var(--dsw-alias-state-business-primary);padding:4px}
-.tsMenu{padding:7px;border-radius:13px}
-.tsMenu label,.tsMenu .tsOption{display:flex;gap:9px;justify-content:flex-start;align-items:center;min-height:35px;color:var(--dsw-alias-label-primary);padding:0 10px;width:100%;box-sizing:border-box}
+.tsMenu{--ts-row-height:35px;padding:7px;border-radius:13px}
+.tsMenu label,.tsMenu .tsOption{display:flex;gap:9px;justify-content:flex-start;align-items:center;min-height:var(--ts-row-height);color:var(--dsw-alias-label-primary);padding:0 10px;width:100%;box-sizing:border-box}
 .tsMenu label{border-bottom:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);padding-bottom:5px}
 .tsMenu input{min-width:0;flex:1;font:inherit;outline:none;color:var(--dsw-alias-label-primary);border:none;background:transparent}
-.tsMenu .tsResults{overflow:auto;overscroll-behavior:contain;max-height:320px;margin:6px 0}
+.tsMenu>.tsOption{margin-top:6px}
+.tsMenu .tsResults{min-height:0;max-height:calc(5 * var(--ts-row-height));overflow:hidden auto;overscroll-behavior:contain;margin:6px 0}
+.tsMenu .tsResults::-webkit-scrollbar{width:8px}
+.tsMenu .tsResults::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 22%,transparent) padding-box}
+.tsMenu .tsResults::-webkit-scrollbar-thumb:hover{background-color:var(--dsw-alias-label-tertiary)}
+.tsMenu>.tsOption+.tsResults{margin-top:0}
 .tsMenu .tsResults p{text-align:center;margin:10px}
 .tsMenu .tsName{flex:1;text-align:left}
-.tsOption[aria-current]>svg:last-child{color:var(--dsw-alias-state-business-primary)}
-.tsMenu footer{border-top:1px solid var(--dsw-alias-border-l2);padding-top:6px}
+.tsMenu footer{flex:none;border-top:1px solid var(--dsw-alias-border-l2);padding-top:6px}
 .tsMenu footer button{font-size:12px}
 @media(prefers-reduced-motion:no-preference){
   .tsPopup{animation:dsTipIn .15s ease-out}
@@ -10629,6 +12346,36 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .dshWbWhale[data-side=left] .bwLaunch .bwFace[data-form=tab]{border-radius:0 45% 45% 0}
 .dshWbWhale:is([data-side=right],[data-side=left]) .bwTip{top:50%;transform:translateY(-50%);left:auto;right:calc(100% + 14px);bottom:auto;margin-left:0!important}
 .dshWbWhale[data-side=left] .bwTip{right:auto;left:calc(100% + 14px)}
+.tsStrip{display:flex;align-items:center;min-width:0;gap:3px;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;height:32px}
+.tsStrip::-webkit-scrollbar{display:none}
+.tsSlot .tsBar:has(.tsStrip)>.tsTab{flex:none}
+.tsPair{position:relative;display:flex;flex:none;align-items:center;height:30px;border-radius:7px;touch-action:pan-x}
+.tsPair:hover,.tsPair:focus-within{background:var(--dsw-alias-interactive-bg-hover)}
+.tsPair[data-active=true]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
+.tsSlot .tsBar .tsPair .tsTab{flex:none;max-width:150px;background:none}
+.tsSlot .tsBar .tsPair .tsTab:before{display:none}
+.tsSlot .tsBar .tsPair:not([data-mode=context]) .tsTab{padding-right:28px}
+.tsSlot .tsBar[data-icons=true] .tsPair:not([data-mode=context]) .tsTab{width:52px;padding:0 21px 0 1px}
+.tsSlot .tsBar .tsPair .tsAction{position:absolute;right:3px;width:22px;height:22px;padding:0;border-radius:5px;opacity:0;pointer-events:none;animation:none;transition:opacity .1s,background-color .1s}
+.tsSlot .tsBar .tsPair[data-show=true] .tsAction,.tsSlot .tsBar .tsPair .tsAction:focus-visible,.tsSlot .tsBar .tsPair:has(:focus-visible) .tsAction{opacity:1;pointer-events:auto}
+@media(hover:none){.tsSlot .tsBar .tsPair .tsAction{opacity:1;pointer-events:auto}}
+.tsSlot .tsBar .tsPair .tsAction:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent);color:var(--dsw-alias-label-primary)}
+.tsPopup.tsActions{outline:none;padding:5px;border-radius:11px;gap:1px}
+.tsPopup.tsActions button{justify-content:flex-start;padding:0 10px;gap:10px;color:var(--dsw-alias-label-primary);height:32px}
+.tsActions button svg{color:var(--dsw-alias-label-secondary)}
+.tsPopup.tsActions button:disabled{opacity:.45;background:none}
+.tsMenu .tsQuickModes>div:first-child{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.tsMenu .tsQuickModes{flex:none;padding:9px 3px 10px;border-top:1px solid var(--dsw-alias-border-l2)}
+.tsMenu .tsQuickModes>div:first-child{margin:0 5px 5px}
+.tsMenu .tsModes,.bwSettings .tsModes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
+.tsMenu .tsModes button,.bwSettings .tsModes button{font-size:12px;padding:0;min-width:0;white-space:normal;line-height:15px;height:auto;min-height:29px}
+.tsMenu .tsModes button[aria-pressed=true]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-business-primary);box-shadow:0 1px 4px color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent)}
+.bwSettings p.tsModeHint{margin:6px 0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.tsUndo{pointer-events:auto;position:fixed;z-index:13;top:62px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:calc(100vw - 64px);padding:6px 8px 6px 14px;white-space:nowrap;font-size:13px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:0 4px 16px color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent)}
+.tsUndo span{overflow:hidden;text-overflow:ellipsis}
+.tsUndo button{font:inherit;font-weight:500;padding:5px 8px;background:none;border:0;color:var(--dsw-alias-state-business-primary);border-radius:6px;cursor:pointer}
+.tsUndo button:hover{background:var(--dsw-alias-interactive-bg-hover)}
+
 .bwSettings{padding:14px 16px;line-height:1.35}
 .bwSettings section,.bwSettings label{margin-top:10px}
 .bwSettings footer{margin-top:12px;padding-top:9px}
@@ -10875,7 +12622,7 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .wbNewVersion button{font-size:12px;font-weight:500;line-height:20px}
 .wbNewVersion button:first-child{padding-inline:8px;color:var(--dsw-alias-label-secondary)}
 .wbNewVersion button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-body:has(dialog[open],.bwSettings) .wbNewVersion{display:none}
+body:has(dialog[open],.bwSettings,.wbTour) .wbNewVersion{display:none}
 @media(prefers-reduced-motion:no-preference){
   .wbNewVersion{animation:wbNoticeIn .18s cubic-bezier(.2,.8,.2,1)}
   @keyframes wbNoticeIn{from{opacity:0;transform:translateY(6px)}}
@@ -10888,29 +12635,73 @@ body:has(dialog[open],.bwSettings) .wbNewVersion{display:none}
 .bwTools :is(.wbTourReplay,.wbCheck):hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .bwTools :is(.wbTourReplay,.wbCheck):focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .studioFrame{border:0;display:block;width:100%;height:100%;min-height:0;flex:1;color-scheme:inherit}
-.dshWbBody[data-desk="local:studio-home"]>.dshWbConversation,body.studioModal .dshWbBody>.dshWbConversation{display:none!important}
-.dshWbBody[data-desk="local:studio-home"]>.paPane{width:100%!important;max-width:100%!important;flex:1 1 auto!important}
-.bwDirectory .studioWelcome{display:flex;justify-content:space-between;align-items:center;gap:20px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);padding:22px 30px;border-radius:16px}
-.bwDirectory .studioWelcome>svg{width:min(25%,240px);color:var(--dsw-alias-state-business-primary)}
-.bwDirectory .studioWelcome strong{font-size:22px;font-weight:600;letter-spacing:-.02em}
-.bwDirectory .studioWelcome p{font-size:14px;margin:8px 0 19px;color:var(--dsw-alias-label-secondary);line-height:1.65}
-.bwDirectory .studioWelcome div>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.bwDirectory .studioWelcome button,.bwDirectory .bwTools button.studioCreate{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:34px;border:none;padding:0 13px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-weight:500;font-size:13px;border-radius:10px;white-space:nowrap}
-.bwDirectory .bwTools button.studioCreate,.bwDirectory .studioWelcome button.main{color:var(--dsw-alias-label-primary-foreground);background:var(--dsw-alias-button-primary-fill)}
-.bwDirectory .studioWelcome button[data-tour-skip]{color:var(--dsw-alias-label-secondary);background:none}
-.bwDirectory .studioWelcome button:hover,.bwDirectory .bwTools button.studioCreate:hover{opacity:.82}
-.bwDirectory .bwTools button.studioCreate:focus-visible,.bwDirectory .studioWelcome button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.dshWbBody[data-desk="local:studio-home"]:not([data-chat])>.dshWbConversation,
+body.studioModal .dshWbBody>.dshWbConversation,
+body.studioPreview .dshWbBody[data-desk="local:studio-home"]>.dshWbConversation{display:none!important}
+.dshWbBody[data-desk="local:studio-home"]:not([data-chat])>.paPane,
+body.studioPreview .dshWbBody[data-desk="local:studio-home"]>.paPane{width:100%!important;max-width:100%!important;flex:1 1 auto!important}
+body.studioPreview .dshWbBody[data-desk="local:studio-home"]>.rvDivider{display:none}
+.wbTour,.wbTourMark{position:fixed;z-index:2147481000;box-sizing:border-box;pointer-events:none;-webkit-app-region:no-drag}
+.wbTourMark{border:2px solid var(--dsw-alias-state-business-primary);border-radius:11px;box-shadow:0 0 0 4px color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent),0 0 0 200vmax color-mix(in srgb,var(--dsw-alias-bg-mask-1) 60%,transparent)}
+.wbTourMark[data-round=yes]{border-radius:50%}
+.wbTourMark[hidden]{display:none}
+.wbTour{
+  color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);
+  border:1px solid var(--dsw-alias-border-l2);border-radius:15px;
+  box-shadow:0 3px 10px color-mix(in srgb,var(--dsw-alias-bg-mask-1) 32%,transparent),0 12px 36px color-mix(in srgb,var(--dsw-alias-bg-mask-1) 66%,transparent);
+  width:min(332px,calc(100vw - 24px));pointer-events:auto;text-align:left;
+  font:13px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif
+}
+.wbTour:is([data-tour=open],[data-tour=tools],[data-tour=chat]){width:min(354px,calc(100vw - 24px))}
+.wbTour dl{display:grid;gap:8px;margin:13px 0 0}
+.wbTour dl>div{display:grid;grid-template-columns:max-content 1fr;align-items:baseline;gap:9px}
+.wbTour dl svg{align-self:start;margin-top:2px;color:var(--dsw-alias-state-business-primary)}
+.wbTour dl>div:nth-child(2) svg{transform:rotate(35deg)}
+.wbTour dt{display:flex;align-items:center;gap:9px;font-weight:550}
+.wbTour dd{margin:0;color:var(--dsw-alias-label-secondary)}
+.wbTour .wbTourContent{position:relative;max-height:calc(100dvh - 28px);padding:15px 18px 17px;overflow:auto;overscroll-behavior:contain;box-sizing:border-box}
+.wbTour:not([data-side=""])::before{content:"";position:absolute;box-sizing:border-box;width:12px;height:12px;background:inherit;border:inherit;border-right:none;border-bottom:none}
+.wbTour[data-side=right]::before{top:var(--wb-tip);left:0;transform:translate(-53%,-50%) rotate(-45deg)}
+.wbTour[data-side=left]::before{top:var(--wb-tip);right:0;transform:translate(53%,-50%) rotate(135deg)}
+.wbTour[data-side=below]::before{left:var(--wb-tip);top:0;transform:translate(-50%,-53%) rotate(45deg)}
+.wbTour[data-side=above]::before{left:var(--wb-tip);bottom:0;transform:translate(-50%,53%) rotate(-135deg)}
+.wbTour header,.wbTour footer,.wbTour footer>div,.wbTour :is(footer,header) button{display:flex;gap:6px;align-items:center}
+.wbTour header{color:var(--dsw-alias-label-secondary);font-size:12px;min-height:22px;margin:0 0 10px;font-weight:500}
+.wbTour header>svg{color:var(--dsw-alias-state-business-primary)}
+.wbTour header span{margin-inline-start:3px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}
+.wbTour [aria-live] strong{display:block;line-height:1.45;font-size:16px;letter-spacing:-.01em;font-weight:600;overflow-wrap:anywhere}
+.wbTour [aria-live] p{font-size:13px;line-height:1.65;color:var(--dsw-alias-label-secondary);margin:5px 0 0;overflow-wrap:anywhere}
+.wbTour blockquote{margin:12px 0 0;border-radius:9px;padding:8px 12px;background:var(--dsw-alias-interactive-bg-hover);font-weight:500}
+.wbTour footer{justify-content:space-between;flex-wrap:wrap;margin-top:17px}
+.wbTour footer>div{margin-left:auto;justify-content:flex-end;flex-wrap:wrap}
+.wbTour :is(footer,header) button{gap:4px;border:0;font:inherit;cursor:pointer;background:none;color:var(--dsw-alias-label-secondary);border-radius:8px;padding:5px 7px}
+.wbTour .wbTourProgress{display:flex;gap:3px;margin-left:5px}
+.wbTour .wbTourProgress i{width:12px;height:3px;border-radius:2px;background:color-mix(in srgb,currentColor 19%,transparent)}
+.wbTour .wbTourProgress i[data-done=true]{background:var(--dsw-alias-state-business-primary)}
+.wbTour header button{padding:2px 6px;margin:-1px -6px -1px auto;font-weight:400}
+.wbTour footer [data-tour-back],.wbTour footer [data-tour-skip]{margin-left:-7px;gap:1px}
+.wbTour :is(footer,header) button:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.wbTour :is(footer,header) button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.wbTour footer button.wbTourPrimary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);padding:6px 12px;font-weight:500}
+.wbTour footer button.wbTourPrimary:hover{opacity:.88}
+.wbTour footer button.wbTourPrimary:active{opacity:.74}
+@media(prefers-reduced-motion:no-preference){
+  .wbTour .wbTourContent{animation:wbTourAppear .16s ease-out}
+  @keyframes wbTourAppear{from{opacity:0;transform:translateY(3px)}}
+}
+
+.bwDirectory .bwTools button.studioCreate{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:34px;border:none;padding:0 13px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-weight:500;font-size:13px;border-radius:10px;white-space:nowrap}
+.bwDirectory .bwTools button.studioCreate{color:var(--dsw-alias-label-primary-foreground);background:var(--dsw-alias-button-primary-fill)}
+.bwDirectory .bwTools button.studioCreate:hover{opacity:.82}
+.bwDirectory .bwTools button.studioCreate:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 @container workbench-market (max-width:880px){
  .bwDirectory .bwTools :is(.wbCheck,.wbTourReplay)>span{display:none}
  .bwDirectory .bwHead{flex-wrap:wrap}
 }
 @container workbench-market (max-width:600px){
- .bwDirectory .studioWelcome>svg{display:none}
  .bwDirectory .bwHead .bwTools{width:100%;justify-content:flex-start;gap:4px}
  .bwDirectory .bwHead .bwTools .dshWbSearch{order:4;width:100%}
  .bwDirectory .bwHead .bwTools button.studioCreate{margin-left:auto}
- .bwDirectory .studioWelcome{padding:18px}
- .bwDirectory .studioWelcome strong{font-size:19px}
 }
 
 .bwDirectory .bwHead{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:44px 0 19px;flex-wrap:wrap;-webkit-app-region:drag}
@@ -10975,6 +12766,8 @@ body:has(dialog[open],.bwSettings) .wbNewVersion{display:none}
 .bwRow .bwStar:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .bwRow .bwStar[aria-pressed=true]{color:var(--dsw-alias-state-warn-primary)}
 .bwRow .bwStar[aria-pressed=true] svg{fill:currentColor}
+.bwRow .bwCardEnd,.bwRow .bwQuick{pointer-events:none}
+.bwRow :is(.bwCardEnd,.bwQuick) button{pointer-events:auto}
 .bwRow .bwCardEnd{gap:5px}
 .bwRow .bwUninstall{height:30px;min-width:39px;padding-inline:5px;color:var(--dsw-alias-label-secondary);font-size:13px;border-radius:8px;white-space:nowrap}
 .bwRow .bwUninstall:enabled:hover{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,currentColor 9%,transparent)}
@@ -10988,13 +12781,17 @@ body:has(dialog[open],.bwSettings) .wbNewVersion{display:none}
  .bwDirectory .bwRow:not(:has(:focus-visible)) button.bwUninstall{transition:opacity 110ms ease-out,background-color 110ms,color 110ms}
 }
 .bwRow .bwUse,.dshWbModal .bwUse{flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;font-weight:500;font-size:13px;white-space:nowrap;min-width:46px;padding:0 10px;height:30px;border:1px solid var(--dsw-alias-border-l2)}
-.bwRow .bwUse{min-width:49px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover);border-color:transparent}
-.bwRow .bwUse.open:enabled:hover{background:var(--dsw-alias-interactive-bg-active)}
-.bwRow .bwUse.open:enabled:active{background:var(--dsw-alias-interactive-bg-hover-accent)}
-.bwRow .bwUse:not(.open){color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,currentColor 5%,transparent);border-color:color-mix(in srgb,currentColor 40%,transparent)}
-.bwRow .bwUse:not(.open):enabled:hover{background:color-mix(in srgb,currentColor 26%,transparent);border-color:currentColor}
+:is(.bwRow,.dshWbModal) .bwUse{min-width:49px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover);border-color:transparent}
+:is(.bwRow,.dshWbModal) .bwUse.open:enabled:hover{background:var(--dsw-alias-interactive-bg-active)}
+:is(.bwRow,.dshWbModal) .bwUse.open:enabled:active{background:var(--dsw-alias-interactive-bg-hover-accent)}
+:is(.bwRow,.dshWbModal) .bwUse:not(.open){color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,currentColor 5%,transparent);border-color:color-mix(in srgb,currentColor 40%,transparent)}
+:is(.bwRow,.dshWbModal) .bwUse:not(.open):enabled:hover{background:color-mix(in srgb,currentColor 26%,transparent);border-color:currentColor}
 .bwUse:disabled{opacity:.55;cursor:default}
-.dshWbModal .bwUse{background:#527ee6;color:white;border:0}
+.dshWbModal:has(.bwUse){outline:none;box-sizing:border-box}
+.dshWbModal:has(.bwUse):not(:has(.dshWbCarousel)){max-width:540px}
+.dshWbModal .bwUse:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.dshWbModal .dshWbActions h2{min-width:0}
+.dshWbModal .dshWbActions h2 .dshWbTitleText{overflow-wrap:anywhere}
 @container workbench-market (max-width:940px){.bwGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container workbench-market (max-width:750px){.bwDirectory .bwHead{gap:12px;padding-top:36px}.bwHead .bwTools{margin-left:auto}.bwDirectory .feature nav button{font-size:12px}.bwDirectory .feature nav{gap:12px}.bwDirectory .feature .spot-copy strong{font-size:22px}}
 @container workbench-market (max-width:620px){.bwGrid{grid-template-columns:minmax(0,1fr)}.bwFilter{flex-wrap:wrap}.bwDirectory .feature nav button:not([aria-pressed=true])>span:last-child{display:none}.bwDirectory .feature .spot-summary{max-width:64cqw}.bwDirectory .feature .spot-copy strong{max-width:92cqw}.bwDirectory .feature .spot-art{opacity:.55}.bwDirectory .bwHead .bwTools{margin-left:0}.bwDirectory .feature .spot-play{bottom:6px}}
@@ -11348,6 +13145,7 @@ body:has(dialog[open],.bwSettings) .wbNewVersion{display:none}
       if (entry.listed !== true) return null
       const downloads = metricValue(entry.metrics?.npmDownloads30d?.value, entry.metrics?.githubReleaseDownloads?.value, entry.installations, entry.installCount)
       const stars = metricValue(entry.metrics?.githubStars?.value, entry.githubStars)
+      if (stars === undefined && downloads === undefined) return null
       return h('span', { className: 'dshWbMetrics', 'aria-label': tr('工作台信息') },
         h(MetaItem, { icon: 'star', label: stars === undefined ? tr('GitHub Stars：暂无数据') : 'GitHub Stars', value: stars === undefined ? '—' : compactCount(stars) }),
         h(MetaItem, { icon: 'install', label: downloads === undefined ? tr('下载数：暂无数据') : tr('下载数'), value: downloads === undefined ? '—' : compactCount(downloads) }))
@@ -11427,13 +13225,17 @@ body:has(dialog[open],.bwSettings) .wbNewVersion{display:none}
         const previousOverflow = document.body.style.overflow
         document.body.style.overflow = 'hidden'
         const handler = (event) => {
+          if (dialogRef.current?.querySelector('.dshWbDetailLightbox')) {
+            if (event.key === 'Tab') event.preventDefault()
+            return
+          }
           if (event.key === 'Escape') { event.preventDefault(); closeRef.current() }
           if (event.key !== 'Tab' || !dialogRef.current) return
           const focusable = [...dialogRef.current.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex]:not([tabindex="-1"])')]
           if (focusable.length === 0) { event.preventDefault(); dialogRef.current.focus(); return }
           const first = focusable[0]
           const last = focusable[focusable.length - 1]
-          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+          if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last.focus() }
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
         }
         document.addEventListener('keydown', handler)
@@ -11455,6 +13257,8 @@ body:has(dialog[open],.bwSettings) .wbNewVersion{display:none}
     function DetailModal({ entry, onClose, action }) {
       const dialogRef = React.useRef(null)
       useDialogFocus(!!entry, onClose, dialogRef)
+      // Save the card as the return target before moving focus into the portal.
+      React.useEffect(()=>{dialogRef.current?.focus({preventScroll:true})},[entry?.id])
       if (!entry) return null
       // Render through a portal to body: the market panel declares container-type,
       // which would otherwise resolve a fixed-position overlay against that panel
@@ -11464,12 +13268,14 @@ body:has(dialog[open],.bwSettings) .wbNewVersion{display:none}
           h('div', { ref: dialogRef, className: 'dshWbModal', role: 'dialog', 'aria-modal': 'true', 'aria-label': both(`${entry.title || tr('工作台')} 详情`, `${entry.title || tr('工作台')} details`), tabIndex: -1, onClick: (event) => event.stopPropagation() },
             h('div', { className: 'dshWbActions', style: { marginBottom: 14 } },
               h('h2', { style: { fontSize: 18, lineHeight: '26px', flex: 1, display: 'flex', alignItems: 'center', gap: 8 } }, h(WhaleIcon, {item:entry}), h(EntryTitle, { entry })),
-              action, h(Button, { autoFocus: true, onClick: onClose }, tr('关闭'))
+              action, h(Button, { onClick: onClose }, tr('关闭'))
             ),
             h(ScreenshotGallery, {entry:assetOf(entry)?.shot ? {...entry,screenshots:[assetOf(entry).shot,...screenshotsFor(entry)]} : entry}),
             entry.description && h('p', null, entry.description),
             h(EntryMeta, { entry }),
-            h('p', { className: 'dshWbMuted' }, both(`适用人群：${entry.audience || tr('暂无')}。${entry.requirements || ''}`, `Audience: ${entry.audienceEn || entry.audience || tr('暂无')}. ${entry.requirementsEn || entry.requirements || ''}`))
+            h('p', { className: 'dshWbMuted' },
+              entry.audience && both(`适用人群：${entry.audience}。`, `Audience: ${entry.audienceEn || entry.audience}. `),
+              both(entry.requirements || '',entry.requirementsEn || entry.requirements || ''))
           )
         ),
         document.body
@@ -11721,7 +13527,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
           install.error && h('details', null, h('summary', null, t('details')), h('pre', { className: 'dshWbInstallDiagnostic' }, install.error))),
         install.pendingBuilds.length > 0 && h('div', null, h('p', null, t('builds')), h('ul', null, ...install.pendingBuilds.map(name => h('li', { key: name }, name))))))
     }
-    const cardSummaries={[qfId]:'shortQf',[fbId]:'shortFb',[mindId]:'shortMind','local:lime-room':'shortRoom'}
+    const cardSummaries={[qfId]:'shortQf',[fbId]:'shortFb',[mindId]:'shortMind','local:lime-room':'shortRoom',[makerId]:'shortWorkshop'}
     function DirectoryActions({entry,canPin,pinned,afterPin,favorite,toggleFavorite,t}){
       const pin=canPin&&h(PinButton,{item:entry,active:pinned,onToggle:afterPin})
       const label=t(favorite?'unfavorite':'favorite')
@@ -11736,12 +13542,9 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       const t=service.ctx.locale.bind(WHALE_NS)
       const pins=sidebarPinIds(prefs)
       const tourText=useCardLabels(service)
-      const [guide,setGuide]=React.useState(()=>{try{return !localStorage.getItem(tourKey)}catch{return false}})
-      const finishGuide=()=>{setGuide(false);try{localStorage.setItem(tourKey,'1')}catch{}}
       const create=()=>{
-        finishGuide()
-        service.studioChoice=''
-        service.run(service.open(makerId))
+        markTourSeen()
+        service.run(service.open(makerId,undefined,{design:''}))
       }
       useHostLocale(service)
       const { state, catalog, categories: marketCategories = [], ready, pending, installing, catalogLoaded, catalogError, catalogRefreshing, checkingUpdates, native, togglingPlugin, removingPlugin, removedWorkbenchIds = [] } = useWorkbench(service)
@@ -11880,7 +13683,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
         service.publish()
       }
       const uninstall=async()=>{
-        if(!removingEntry||disabled||uninstalling)return
+        if(!removingEntry||removingEntry.id===makerId||disabled||uninstalling)return
         const {id,title}=removingEntry
         const status=duoStatus(id)
         if(status==='none'){setRemoving(null);return}
@@ -11902,7 +13705,6 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       }
       const renderRow=(entry,detailOnly=false)=>{
         const {id,title,installed}=entry
-        const live=installed
         const open=()=>{
           // Legacy disabled workbenches stay inactive until explicitly opened.
           if(duoStatus(id)==='off')setStatus(id,'on')
@@ -11926,18 +13728,18 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
           service.publish()
         }
         const afterPin=()=>setRemoval(tab==='pinned'?{id,title,index:pins.indexOf(id)}:null)
-        const quick=h(DirectoryActions,{entry,canPin:live&&duoOn(id)&&sidebarPinning,
+        const quick=h(DirectoryActions,{entry,canPin:installed&&duoOn(id)&&sidebarPinning,
           pinned:pins.includes(id),afterPin,favorite,toggleFavorite,t})
         return h('article',{className:'bwRow',key:id,'data-duo':id,'data-card':cardLayout},
           h('span',{className:'bwBadge'},h(WhaleIcon,{item:entry})),
           h('div',{className:'bwTitleLine'},
-            h('button',{type:'button',className:'bwInfo',title,'aria-haspopup':live?undefined:'dialog','data-open':live||undefined,
-              'aria-label':t(live?'openCard':'details')+' · '+title,disabled:live&&disabled,onClick:live?open:()=>setDetail(id)},
-              h('strong',null,title,id==='local:lime-room'&&h('small',{className:'duoDemo'},t('thirdParty')))),
+            h('button',{type:'button',className:'bwInfo',title:t('details')+' · '+title,'aria-haspopup':'dialog',
+              'aria-label':t('details')+' · '+title,onClick:()=>setDetail(entry.catalogId||id)},
+              h('strong',null,title,(id===makerId||id==='local:lime-room')&&h('small',{className:'duoDemo'},t(id===makerId?'builtIn':'thirdParty')))),
             quick),
           h('span',{className:'bwDescription',title:entry.description},summary?t(summary):entry.description),
           h('div',{className:'bwCardEnd'},
-            installed&&h('button',{type:'button',className:'bwUninstall','aria-haspopup':'dialog','aria-label':tr('卸载')+' · '+title,
+            installed&&id!==makerId&&h('button',{type:'button',className:'bwUninstall','aria-haspopup':'dialog','aria-label':tr('卸载')+' · '+title,
               disabled:disabled||!!installing||!!removingPlugin,onClick:()=>{setRemoval(null);setRemoving(id)}},tr('卸载')),
             action))
       }
@@ -11957,13 +13759,15 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
             ...marketTabs.map(collection => h(Button, { key: collection.id, id: `dsh-workbench-${collection.id}-tab`, role: 'tab', tabIndex: tab === collection.id ? 0 : -1, 'aria-selected': tab === collection.id, 'aria-controls': `dsh-workbench-${collection.id}-panel`, onKeyDown: navigateCollections, onClick: () => selectCollection(collection.id) }, tabLabel(collection)))),
           h('div',{className:'bwTools'},
             window.previewUpdates&&h('button',{type:'button',className:'wbCheck','aria-label':'检查更新',title:'检查更新',onClick:()=>window.dispatchEvent(new Event(updateEvent))},refreshGlyph(),h('span',null,'检查更新')),
-            h('button',{type:'button',className:'wbTourReplay',onClick:()=>{setTab(null);setCategory('all');setSearch('');setGuide(true);document.querySelector('.bwDirectory')?.scrollTo(0,0)}},
-              areaGlyph('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4.3 2.7c-1 .5-1.3 1-1.3 2.1M12 17h.01',15),tourText('tourReplay')),
+            h('button',{type:'button',className:'wbTourReplay',title:tourText('tourReplay'),'aria-label':tourText('tourReplay'),onClick:e=>{
+              setTab(null);setCategory('all');setSearch('');setVisibleCount(PAGE_SIZE)
+              document.querySelector('.bwDirectory')?.scrollTo(0,0)
+              window.dispatchEvent(new CustomEvent(tourReplay,{detail:{keyboard:e.detail===0}}))}},
+              areaGlyph('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4.3 2.7c-1 .5-1.3 1-1.3 2.1M12 17h.01',15),h('span',null,tourText('tourReplay'))),
             tab !== 'submit' && (defaultControls || activeCollection?.search === true) && h('label', { className: 'dshWbSearch' }, h(MarketIcon, { name: 'search' }), h('input', { type: 'search', placeholder: tr('搜索名称、作者或分类'), 'aria-label': tr('搜索工作台'), value: search, onChange: (event) => { setSearch(event.target.value); setVisibleCount(PAGE_SIZE) } })),
             h('button',{type:'button',className:'studioCreate',disabled:disabled||!service.catalog.has(makerId),onClick:create},areaGlyph('M12 5v14M5 12h14',16),t('createStudio')))),
         h(Notice,{service,showCatalogStatus:true}),
-        tab==='market'&&!query&&defaultControls&&guide&&h(Welcome,{create,finish:finishGuide,service,t}),
-        tab==='market'&&!query&&defaultControls&&!guide&&h(Highlights,{list:allEntries,freeze:!!detail||!!removing,choose:e=>setDetail(e.catalogId||e.id)}),
+        tab==='market'&&!query&&defaultControls&&h(Highlights,{list:allEntries,freeze:!!detail||!!removing,choose:e=>setDetail(e.catalogId||e.id)}),
         tab!=='submit'&&defaultControls&&h('div',{className:'bwFilter'},
           h('div',{className:'bwCategories'},...categories.map(c=>h('button',{key:c.id,type:'button','aria-pressed':effectiveCategory===c.id,onClick:()=>setCategory(c.id)},c.id==='all'&&tab==='market'?both('推荐','All'):c.name))),
           h('div',{className:'dshWbBrowseTools'},
@@ -12206,7 +14010,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       const runtimeEntry=typeof entry?.Component==='function'?entry:null
       const id=runtimeEntry?.id,customFrame=runtimeEntry?.customFrame===true
       const conversationMount=h(ConversationMount,{container:conversationContainer})
-      const hasCurrentSession=!!selected&&(!state.active||ds.last[id]===selected)
+      const hasCurrentSession=!!selected&&(!state.active||ds.last[id]===selected&&(id!==makerId||!!service.studioChoice))
       const current=service.ctx.sessions.list.getSnapshot().byId[selected]
       const floating=!!state.active&&hasCurrentSession&&(!ds.expanded.has(id)||!ds.side.has(id))
       const glance=floating&&!ds.expanded.has(id)
@@ -12248,9 +14052,11 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       const service = new Workbenches(ctx)
       ctx.effect(()=>ctx.locale.register(annotationNS,annotationLabels),'virtual desktops: annotation')
       ctx.effect(()=>ctx.locale.register(floatNS,floatLabels),'virtual desktops: floating conversation')
+      ctx.effect(()=>ctx.locale.register(studioNS,studioLabels),'virtual desktops: studio assistant')
       ctx.effect(()=>ctx.locale.register(projectNS,projectLabels),'virtual desktops: project chooser')
       ctx.effect(()=>ctx.locale.register(virtualNS,virtualLabels),'virtual desktops: labels')
       ctx.effect(()=>ctx.locale.register(cardNS,cardLabels),'virtual desktops: result cards')
+      ctx.effect(()=>require('@deepseek-ai/dsh-client-ui-primitives/client').registerWorkbenchQuoteSource(workbenchQuoteSource),'workbenches: quote source icons')
       installDesks(ctx,service)
       installAdoption(ctx,service)
       installLinkedTurns(ctx,service)
@@ -12297,6 +14103,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, inject: () => ({ service }) }, Market))
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'desktop-restart-notice', locale: RESTART_NS, inject: () => ({ service, t: ctx.locale.bind(RESTART_NS) }) }, RestartNotice))
       ctx.slots.inject('shell.overlay',()=>ctx.slots.register({name:'shell.overlay',id:'dsh-preview-updates'},PreviewUpdates))
+      ctx.slots.inject('shell.overlay',()=>ctx.slots.register({name:'shell.overlay',id:'dsh-workbench-tour',inject:()=>({service})},WorkbenchTour))
 
       ctx.effect(() => ctx.locale.register(WHALE_NS, whaleCopy), 'workbenches: whale labels')
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name:'shell.overlay', id:'dsh-whale-switcher', locale:WHALE_NS, inject:()=>({service,t:ctx.locale.bind(WHALE_NS)}) }, WhaleSwitcher))

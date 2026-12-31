@@ -1,0 +1,156 @@
+/* The studio has its own navigation. Installed workbenches retain their authored layout. */
+@scope (body[data-role="make"]){
+:scope{
+ --bg:var(--dsw-alias-bg-base,Canvas);--fg:var(--dsw-alias-label-primary,CanvasText);
+ --panel:var(--dsw-alias-bg-layer-1,Canvas);--muted:var(--dsw-alias-label-secondary,GrayText);
+ --low:var(--dsw-alias-label-tertiary,GrayText);--stroke:var(--dsw-alias-border-l2,ButtonBorder);
+ --blue:var(--dsw-alias-state-business-primary,LinkText);--hover:var(--dsw-alias-interactive-bg-hover,ButtonFace);
+ --soft:color-mix(in srgb,var(--fg) 4%,var(--bg));
+ background:var(--bg);color:var(--fg);font-family:var(--studio-font,inherit);-webkit-font-smoothing:antialiased
+}
+.studioBar,.studioStart,.studioCenter,.studioEnd,.listHead,.listHead nav,.editRow,.searchBox{display:flex;align-items:center;min-width:0}
+.studioBar{position:relative;height:56px;justify-content:space-between;flex-wrap:nowrap;gap:6px;padding:0 22px 0 16px;background:var(--bg);flex:none}
+.studioStart,.studioEnd{gap:4px}
+.studioCenter{position:absolute;left:50%;transform:translateX(-50%);max-width:calc(100% - 452px)}
+.studioBar button,.editRow button{height:32px;padding:0 8px;line-height:20px;border-radius:8px;font-size:13px;font-weight:500}
+.studioBar :is(button.plain,button.icon),.editRow button{border:0}
+.studioBar button.icon,.editRow button.icon{width:32px;padding:0;flex:none;color:var(--muted)}
+.studioBar button.icon:hover,.editRow button.icon:hover{color:var(--fg)}
+.studioBar button.gallery{gap:8px;padding:0 9px;font-size:13px;font-weight:510}
+.gallery svg:last-child{color:var(--muted)}
+:is(.studioBar,.editRow) i{height:16px;border-right:1px solid var(--stroke);margin:0 6px;flex:none}
+.studioCenter button.nom,.studioCenter strong{max-width:100%;min-width:0;padding:0 6px;display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:15px;font-weight:600}
+.studioCenter .nom{cursor:text}
+.studioCenter .iconPick{padding:4px;flex:none}
+.studioCenter [data-act=status]{width:27px;color:var(--low)}
+.studioCenter [data-act=status]:hover{color:var(--blue)}
+#newName{width:clamp(170px,22vw,340px);min-width:0;height:33px;border:1px solid var(--blue);outline:2px solid var(--tint);border-radius:7px;padding:0 6px;text-align:center;font-size:15px;font-weight:550}
+.deskTile{width:22px;height:22px;display:inline-grid;place-items:center;border-radius:6px;overflow:hidden;flex:none;color:white;background:var(--tile,var(--primary))}
+.deskTile img{width:70%;height:70%;object-fit:contain}
+.deskTile.photo{background:transparent}
+.deskTile.photo img{width:100%;height:100%}
+.installTitle .deskTile{width:33px;height:33px;border-radius:9px}
+.studioEnd button[data-act=install]{padding:0 14px;gap:6px;margin-left:7px}
+.studioEnd .open{flex-direction:row-reverse;box-shadow:0 1px 2px var(--shade);border-color:color-mix(in srgb,var(--fg) 15%,var(--bg))}
+.studioEnd .open svg{width:14px;height:14px}
+#studioMenu,#sheet[data-pane=library]{margin:0;position:fixed;inset:auto;max-height:calc(100dvh - 24px);width:min(210px,100vw - 16px);padding:6px;border:1px solid var(--stroke);border-radius:13px;color:var(--fg);background:var(--panel);box-shadow:0 10px 36px var(--shade),0 2px 10px var(--shade);font-size:13px}
+#studioMenu[data-kind=status]{width:min(276px,100vw - 16px)}
+#studioMenu[data-kind=views]{width:150px}
+#studioMenu hr{border:none;border-top:1px solid var(--stroke);margin:5px}
+.saveDetail{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;overflow-wrap:anywhere}
+.saveDetail svg{color:var(--blue);margin-top:1px}
+.saveDetail strong{font-weight:550}
+.saveDetail p{line-height:1.6;color:var(--muted);margin-top:4px}
+#sheet[data-pane=library]{width:min(322px,100vw - 20px);left:14px;top:51px;max-height:calc(100dvh - 65px);padding:0}
+#sheet[data-pane=library]::backdrop{background:transparent}
+#sheet[data-pane=library] #dialogForm{max-height:min(472px,100dvh - 68px)}
+#sheet[data-pane=library] header{padding:5px 9px 1px 16px}
+#sheet[data-pane=library] h2{font-size:12px;color:var(--muted);font-weight:500}
+#sheet[data-pane=library] section{padding:0 6px 6px}
+#sheet[data-pane=library] section p{margin:2px 10px 8px;color:var(--muted)}
+#sheet[data-pane=library] footer{padding:6px}
+#sheet[data-pane=library] footer [data-act=cancel]{display:none}
+#studioMenu button,#sheet[data-pane=library] :is(.library,[data-act=new]){display:flex;align-items:center;justify-content:flex-start;text-align:left;font-size:13px;font-weight:450;border:0;padding:7px 10px;width:100%;gap:9px;min-height:36px}
+#studioMenu button span{flex:1}
+#sheet[data-pane=library] [data-act=new]{background:none;color:var(--fg)}
+#sheet[data-pane=library] [data-act=new]:hover,#sheet[data-pane=library] .library:hover{background:var(--hover)}
+#sheet[data-pane=library] small{font-size:12px;font-weight:400;margin:0;color:var(--low)}
+.workspace{padding:0;gap:0;background:var(--bg)}
+.workspace .surface{border:0;border-radius:0;background:var(--bg);scrollbar-width:thin}
+.page.makerBody{padding:clamp(16px,3.7vh,42px) clamp(20px,4.2cqw,56px) 110px;max-width:1288px;min-width:0}
+.listHead{justify-content:space-between;gap:16px;min-height:44px;margin-bottom:13px}
+.listHead nav{gap:24px;align-self:stretch;overflow:auto;scrollbar-width:none}
+.listHead .metricValue,.listHead .metricTab{display:flex;align-items:center;font-size:14px;gap:7px;position:relative;align-self:stretch;white-space:nowrap;flex:none;color:var(--muted);border:0;border-radius:0;background:none;padding:0 1px 2px;font-weight:450}
+.listHead button.metricTab:hover,.listHead button[aria-pressed=true]{background:none;color:var(--fg)}
+.listHead button[aria-pressed=true]{font-weight:600}
+.listHead button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:currentColor;border-radius:3px}
+.listHead nav span span,.metricTab span{font-size:12px;color:var(--low);font-weight:450;font-variant-numeric:tabular-nums}
+.editRow{gap:3px;margin-right:-7px;flex:none}
+.editRow select{max-width:116px;height:30px;border:0;font-size:13px;color:var(--muted);padding:0 5px}
+.editRow select:hover,.searchBox:hover{background:var(--soft)}
+.searchBox{height:32px;padding:0 8px;gap:6px;flex-direction:row;border-radius:8px;position:relative;color:var(--muted)}
+.searchBox input{height:30px;padding:0;border:0;background:none;width:43px;font-size:13px;outline:0}
+.searchBox input::placeholder{color:var(--muted)}
+.searchBox:focus-within{box-shadow:0 0 0 1px var(--blue)}
+.searchBox input:focus,.searchBox input:not(:placeholder-shown){width:min(15cqw,164px)}
+button.addRow{color:var(--blue);gap:5px}
+button.addRow:hover{background:var(--tint)}
+.makerBody .table{border:0;border-radius:0;scrollbar-width:thin}
+.makerBody table{border-collapse:separate;border-spacing:0}
+.makerBody th{height:40px;padding:0 14px;font-size:13px;font-weight:450}
+.makerBody th:first-child{border-radius:8px 0 0 8px}
+.makerBody th:last-child{border-radius:0 8px 8px 0}
+.makerBody th svg{display:inline-block;color:var(--low);vertical-align:-2px;margin-right:7px}
+.makerBody td{padding:7px 14px;height:50px;border-top:0;border-bottom:1px solid var(--stroke)}
+.makerBody td:first-child .title{font-size:14px;font-weight:480}
+.trialTable:not(.withActions) :is(th,td):last-child{text-align:left;white-space:normal}
+.trialTable :is(th,td):first-child{min-width:200px}
+.trialTable .rowName,.trialTable .person{display:flex;gap:10px;align-items:center}
+.trialTable .person b{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:var(--tint);color:var(--blue);font-weight:500;font-size:11px;flex:none}
+.trialTable .trialCheck{padding:0;flex:none;width:16px;height:16px;border-radius:5px;border:1px solid var(--low)}
+.trialTable .trialCheck[aria-checked=true]{background:var(--low);color:var(--bg)}
+.trialTable .trialCheck[aria-checked=true]+.title{text-decoration:line-through;color:var(--low)}
+.trialTable .trialCheck:hover{background:var(--tint);color:var(--blue);border-color:var(--blue)}
+.float:not(.side,.expanded){border-radius:20px;box-shadow:0 12px 45px var(--shade),0 3px 12px var(--shade)}
+.float.side{border-width:0 0 0 1px;border-radius:0}
+.float .chatHead .studioTitle{font-weight:500}
+.assistant.strip{box-shadow:0 3px 14px var(--shade),0 1px 4px var(--shade)}
+@media(max-height:835px){
+ .studioBar{height:52px}
+ .page.makerBody{padding-top:17px}
+ .listHead{min-height:38px;margin-bottom:9px}
+ .makerBody td{height:44px}
+}
+@media(max-width:800px){
+ .studioBar{padding:0 12px}
+ .studioCenter{max-width:calc(100% - 364px)}
+ .studioStart,.studioEnd{gap:1px}
+ .studioBar button.gallery{gap:6px;padding:0 6px}
+ .studioEnd button[data-act=install]{padding:0 10px;margin-left:3px}
+ .studioStart :is(i,button.icon){display:none}
+}
+@media(max-width:620px){
+ .studioBar{height:52px;padding:0 8px}
+ .studioCenter{max-width:calc(100% - 254px)}
+ .studioEnd :is([data-act=undo],[data-act=settings]),.studioEnd .open svg{display:none}
+ .studioBar button.icon{width:28px}
+ .studioEnd button[data-act=install]{font-size:12px;padding:0 7px}
+}
+@media(max-width:490px){
+ .outer.studioBar button.gallery{font-size:13px;gap:4px}
+ .studioCenter{max-width:calc(100% - 208px)}
+ .gallery svg:first-child,.studioCenter:has(#newName) button.icon{display:none}
+ .studioCenter button.nom{font-size:14px;padding:0 3px}
+}
+@media(max-width:410px){
+ .outer.studioBar .gallery span{display:none}
+ .gallery svg:first-child{display:inline}
+ .studioCenter{max-width:calc(100% - 184px)}
+}
+@container(max-width:840px){
+ .page.makerBody{padding-inline:18px}
+ .listHead nav{gap:18px}
+ .listHead{gap:6px}
+ .searchBox{width:30px;padding:0;justify-content:center}
+ .searchBox input{position:absolute;right:0;width:30px;padding:0 6px;cursor:pointer}
+ .searchBox input::placeholder{color:transparent}
+ .searchBox input:focus,.searchBox input:not(:placeholder-shown){background:var(--bg);width:140px;border:1px solid var(--blue);z-index:1;cursor:text;border-radius:8px}
+}
+@container(max-width:660px){
+ .page.makerBody{padding:16px 13px 110px}
+ .listHead nav{gap:12px}
+ .listHead button.metricTab{font-size:13px}
+ .editRow i{display:none}
+ .editRow select{max-width:86px}
+ .makerBody :is(th,td){padding-inline:9px}
+ .makerBody th svg{display:none}
+}
+@container(max-width:470px){
+ .listHead{flex-wrap:wrap}
+ .listHead nav{min-height:33px;flex:1 1 100%}
+ .editRow{width:100%;justify-content:flex-end}
+ .searchBox{margin-right:auto;width:min(29cqw,135px);padding:0 6px;justify-content:flex-start}
+ .searchBox input,.searchBox input:focus,.searchBox input:not(:placeholder-shown){position:static;width:100%;border:0;cursor:text;padding:0}
+ .searchBox input::placeholder{color:var(--muted)}
+}
+}

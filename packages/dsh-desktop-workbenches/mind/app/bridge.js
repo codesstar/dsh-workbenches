@@ -249,8 +249,9 @@
       if (include && uid && label) nodes.push({uid,label,parent,active:active.has(uid),children:node.children?.length || 0})
       for (const child of node.children || []) visit(child, {uid,label})
     }
-    visit(map.getData(false), null)
-    return {doc:state.documentId, cropped:!!rect, nodes}
+    const tree=map.getData(false)
+    visit(tree, null)
+    return {doc:state.documentId, cropped:!!rect, nodes, revision:removalRevision(tree)}
   }
 
   function lookupNode(doc, uid) {
@@ -267,15 +268,15 @@
 
   // Use the editor command so layout, edges, undo history and autosave agree.
   // Do not report success until the editor has exported the change AND saved it.
-  let renaming = false
+  let changingNode = false
   const previousLabels = new Map()
   async function renameNode(doc, uid, before, after, request, undo) {
     const api = window.dshMindWorkbench
-    if (renaming || typeof after!=='string' || !after.trim() || after.length>160 || /[<>\u0000-\u001f]/.test(after)) return 'invalid'
+    if (changingNode || typeof after!=='string' || !after.trim() || after.length>160 || /[<>\u0000-\u001f]/.test(after)) return 'invalid'
     const node = lookupNode(doc, uid)
     if (!node || plainName(node.getData()) !== before) return 'changed'
     if (api.mindMap.renderer.textEdit?.isShowTextEdit()) return 'editing'
-    renaming = true
+    changingNode = true
     try {
       const rich = !!node.getData('richText')
       const original = node.getData('text')
@@ -315,12 +316,204 @@
     } catch {
       return 'unsaved'
     } finally {
-      renaming = false
+      changingNode = false
+    }
+  }
+
+  function treeEntry(root, uid, parent=null) {
+    if (!root) return
+    if (root.data?.uid===uid) return {node:root,parent}
+    for (const item of root.children||[]) {
+      const found=treeEntry(item,uid,root)
+      if (found) return found
+    }
+  }
+  function pointsTo(root, uid) {
+    return root.data.associativeLineTargets?.includes(uid) ||
+      root.children?.some(item=>pointsTo(item,uid))
+  }
+  function branchRevision(node,autoDirection=false) {
+    // Moving the selection, collapsing a node or reopening the editor is not
+    // a content edit. Include labels, formatting, notes, images and links.
+    const {isActive,expand,...data}=node.data
+    if (autoDirection) delete data.dir
+    if (data.imgMap && !Object.keys(data.imgMap).length) delete data.imgMap
+    return JSON.stringify(Object.keys(data).sort().map(k=>[k,data[k]]))
+  }
+  // Address precisely one parent in the document captured at send time. Undo
+  // removes only that inserted leaf, never the last arbitrary canvas command.
+  async function changeBranch({doc,uid,parentId,ancestor,before,after,revision},undo) {
+    const api=window.dshMindWorkbench, map=api.mindMap
+    if (changingNode || !uid || !parentId || typeof after!=='string' || !after.trim() ||
+        after.length>160 || /[<>\u0000-\u001f]/.test(after)) return {status:'invalid'}
+    const target=lookupNode(doc,parentId)
+    if (!target || target.isGeneralization) return {status:'changed'}
+    if (map.renderer.textEdit?.isShowTextEdit()) return {status:'editing'}
+    changingNode=true
+    try {
+      const tree=map.getData(false)
+      const parent=treeEntry(tree,parentId)
+      if (!parent || plainName(parent.node.data)!==before || (parent.parent?.data.uid||null)!==ancestor)
+        return {status:'changed'}
+      const child=treeEntry(tree,uid)
+      if (undo) {
+        const node=lookupNode(doc,uid)
+        if (!node || node.isRoot || child?.parent?.data.uid!==parentId ||
+            child.node.children?.length || pointsTo(tree,uid) || branchRevision(child.node)!==revision)
+          return {status:'branchEdited'}
+        map.execCommand('REMOVE_NODE',[node])
+      } else {
+        if (child || parent.node.children?.some(n=>plainName(n.data).replace(/\s+/g,'')===after.replace(/\s+/g,'')))
+          return {status:'duplicateNode'}
+        const label=document.createElement('p')
+        label.textContent=after
+        const rich=map.renderer.hasRichTextPlugin()
+        map.execCommand('INSERT_CHILD_NODE',false,[target],{
+          uid,text:rich?label.outerHTML:after,richText:rich,isActive:false
+        })
+      }
+      const matches=root=>{
+        if (!root || state.documentId!==doc) return false
+        const found=treeEntry(root,uid)
+        return undo?!found:found?.parent?.data.uid===parentId&&plainName(found.node.data)===after
+      }
+      for (let i=0;i<120&&!matches(state.data?.root);i++) {
+        await new Promise(resolve=>setTimeout(resolve,25))
+      }
+      if (!matches(state.data?.root)) return {status:'unsaved'}
+      await api.settle()
+      const saved=map.getData(false)
+      if (!matches(saved)||!matches(state.data?.root)) return {status:'changed'}
+      return {status:'saved',revision:undo?undefined:branchRevision(treeEntry(saved,uid).node)}
+    } catch {
+      return {status:'unsaved'}
+    } finally {
+      changingNode=false
+    }
+  }
+
+  // Keep the actual tree and its comparison data inside the editor. A message
+  // may contain a preview, never the backup of a deleted branch.
+  let comparedTree, revisionId, lastRemoval
+  function contentKey(tree) {
+    if (!tree) return
+    // In a two-sided layout the editor redistributes first-level branches
+    // after insert/remove. Compare the ordered nodes, not that derived side.
+    const balanced=window.dshMindWorkbench.mindMap?.getLayout()==='mindMap'
+    function signature(node,depth) {
+      return [branchRevision(node,balanced&&depth===1),
+        (node.children||[]).map(child=>signature(child,depth+1))]
+    }
+    return JSON.stringify(signature(tree,0))
+  }
+  function removalRevision(tree) {
+    const key=contentKey(tree)
+    if (key!==comparedTree) {
+      comparedTree=key
+      revisionId=crypto.randomUUID()
+    }
+    return revisionId
+  }
+  // Collapse nested selections into disjoint subtrees and count even hidden
+  // descendants. An overlap with the map centre can never select the root.
+  function removalScope(tree, ids) {
+    const targets=new Set(ids), seen=new Set(), removed=new Set(), branches=[]
+    if (!targets.size || targets.has(tree.data.uid)) return
+    let valid=true, links=0
+    function visit(n,parent,branch) {
+      const id=n.data.uid
+      if (!id || seen.has(id)) valid=false
+      seen.add(id)
+      if (!branch && targets.has(id)) {
+        branch={uid:id,label:plainName(n.data),parent:plainName(parent.data),count:0}
+        branches.push(branch)
+      }
+      if (branch) { removed.add(id); branch.count++ }
+      for (const child of n.children||[]) visit(child,n,branch)
+    }
+    visit(tree)
+    if (!valid||ids.some(id=>!removed.has(id))) return
+    function countLinks(n) {
+      for (const id of n.data.associativeLineTargets||[])
+        if (removed.has(id)||removed.has(n.data.uid)) links++
+      for (const c of n.children||[]) countLinks(c)
+    }
+    countLinks(tree)
+    return {branches,links,total:removed.size,removed}
+  }
+  function previewRemoval(doc,revision,ids,visible) {
+    const map=window.dshMindWorkbench.mindMap
+    if (!map||state.offline||state.documentId!==doc) return
+    const tree=map.getData(false)
+    if (revision!==removalRevision(tree)) return
+    const scope=removalScope(tree,ids)
+    if (!scope) return
+    const {branches,links,total}=scope
+    const outside=visible?total-visible.filter(id=>scope.removed.has(id)).length:0
+    return {branches,links,total,revision,doc,outside}
+  }
+  function pruneBranches(node,removed) {
+    const d=node.data
+    for (let i=(d.associativeLineTargets?.length||0)-1;i>=0;i--) {
+      const id=d.associativeLineTargets[i]
+      if (!removed.has(id)) continue
+      d.associativeLineTargets.splice(i,1)
+      d.associativeLinePoint?.splice(i,1)
+      d.associativeLineTargetControlOffsets?.splice(i,1)
+      delete d.associativeLineText?.[id]
+      delete d.associativeLineStyle?.[id]
+    }
+    if (node.children) {
+      node.children=node.children.filter(c=>!removed.has(c.data.uid))
+      node.children.forEach(c=>pruneBranches(c,removed))
+    }
+  }
+  async function changeRemoval({doc,revision,branches,total,links},request,undo) {
+    const api=window.dshMindWorkbench,map=api.mindMap
+    if (changingNode||!map||state.offline||state.documentId!==doc) return 'changed'
+    if (map.renderer.textEdit?.isShowTextEdit()) return 'editing'
+    const original=map.getData(false)
+    const current=removalRevision(original)
+    let next
+    if (undo) {
+      if (lastRemoval?.request!==request||lastRemoval?.after!==current) return 'removalExpired'
+      next=structuredClone(lastRemoval.tree)
+    } else {
+      if (current!==revision) return 'removalStale'
+      const scope=removalScope(original,branches.map(b=>b.uid))
+      if (!scope||scope.total!==total||scope.links!==links||
+        JSON.stringify(scope.branches)!==JSON.stringify(branches)) return 'removalStale'
+      next=structuredClone(original)
+      pruneBranches(next,scope.removed)
+    }
+    const expected=contentKey(next)
+    changingNode=true
+    try {
+      // One editor history entry for the complete set, including incoming
+      // connectors. Never dispatch a blind "undo last command".
+      map.execCommand('CLEAR_ACTIVE_NODE')
+      map.updateData(next)
+      for (let i=0;i<120&&contentKey(state.data?.root)!==expected;i++)
+        await new Promise(resolve=>setTimeout(resolve,25))
+      if (contentKey(state.data?.root)!==expected) throw Error('Export not ready')
+      await api.settle()
+      const saved=map.getData(false)
+      if (state.documentId!==doc||contentKey(saved)!==expected||contentKey(state.data?.root)!==expected)
+        return 'changed'
+      lastRemoval=undo?null:{request,after:removalRevision(saved),tree:original}
+      return 'saved'
+    } catch {
+      if (state.documentId===doc&&contentKey(map.getData(false))===expected) {
+        map.updateData(original)
+      }
+      return 'unsaved'
+    } finally {
+      changingNode=false
     }
   }
 
   window.dshMindWorkbench = {
-    snapshotNodes, locateNode, renameNode,
+    snapshotNodes, locateNode, renameNode, changeBranch, previewRemoval, changeRemoval,
     state: state,
     flush: flushSave,
     settle: async function(){
