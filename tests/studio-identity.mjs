@@ -32,6 +32,22 @@ export async function check(t){
     await frame.getByText(title,{exact:true}).first().waitFor()
   }
   await tap('.studioCreate')
+  await el('.model[data-active-model=true]').waitFor()
+  // Both alternate starts should have stable targets as the model hint changes.
+  for(const w of [1340,446]){
+    await resize(w,862)
+    const shift=await el('#modelNote').evaluate(note=>{
+      const actions=Array.from(note.parentNode.querySelectorAll('button'))
+      const boxes=()=>actions.map(el=>{const {x,y}=el.getBoundingClientRect();return [x,y]})
+      const original=note.textContent,before=boxes()
+      note.textContent='正在读取模型…'
+      const after=boxes()
+      note.textContent=original
+      return [before,after]
+    })
+    assert.deepEqual(shift[0],shift[1])
+  }
+  await resize(1340,862)
   await act('mode:recipe');await act('recipe:0')
   await el('#editName').fill('产品周会纪要');await save()
   await el('.nom').waitFor()

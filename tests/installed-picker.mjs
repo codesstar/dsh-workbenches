@@ -98,10 +98,21 @@ export async function check(t){
   console.log('PASS installed incl. unopened, removed excluded, five complete rows, isolated scrolling, search, keyboard and stable tabs')
   await p.emulateMedia({colorScheme:'light'})
   await resize(600,414)
-  const popup=await l('.tsMenu').boundingBox()
-  assert.ok(popup.y>=0&&popup.y+popup.height<=414)
-  const h=(await scroll())[1]
-  assert.ok(h>=row&&h<=5*row)
+  const compact=async()=>{
+    const popup=await l('.tsMenu').boundingBox()
+    const rail=await l('.tsSlot').boundingBox()
+    assert.ok(popup.y>=rail.y+rail.height && popup.y+popup.height<=414-10)
+    const h=(await scroll())[1]
+    assert.ok(h>=row&&h<=5*row)
+    assert.ok(await l('.tsMenu').evaluate(e=>e.scrollHeight<=e.clientHeight+1))
+  }
+  await compact()
+  await input.fill(name)
+  assert.deepEqual(await ids(options),[id])
+  await input.fill('')
+  await compact()
+  await list.evaluate(e=>{e.scrollTop=e.scrollHeight})
+  assert.ok((await scroll())[0]>0)
   await snap('05-矮窗口')
   await tap('.tsMenu [data-target=chat]')
   await l('.tsBar').waitFor({state:'hidden'})

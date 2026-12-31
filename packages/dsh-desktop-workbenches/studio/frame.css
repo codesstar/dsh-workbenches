@@ -358,7 +358,14 @@ i{display:block;height:15px;width:1px;background:var(--stroke);margin-inline:4px
 .warning:empty,.next:empty{display:none}
 .foot .plain,.foot #modelNote{font-size:12px}
 .foot .plain{color:var(--blue);padding:4px 6px}
-.foot{padding-top:4px}
+/* Keep both creation buttons still while the model status is loading. */
+.foot{padding-top:4px;display:grid;width:100%;box-sizing:border-box;grid-template-columns:minmax(0,29em) max-content max-content;align-items:center;justify-content:center;column-gap:4px}
+@media(max-width:600px){
+ .foot{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .foot #modelNote{grid-column:1/-1;min-width:0}
+ .foot .plain:first-of-type{justify-self:end}
+ .foot .plain:last-of-type{justify-self:start}
+}
 #dialogForm .proposed{white-space:pre-wrap}
 @media(max-width:600px){
  .landing .composer footer .model{max-width:44%}

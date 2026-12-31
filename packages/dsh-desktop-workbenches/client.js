@@ -9602,7 +9602,7 @@ return {draft,initial,storageKey}})()
             h('button',{type:'button',onClick:()=>{close();service.showMarket()}},h(MarketIcon,{name:'market',size:15}),'工作台主页'),
             h('button',{type:'button',onClick:()=>{close();window.dispatchEvent(new Event(settingsEvent))}},areaGlyph('M3 7h5m4 0h9M3 17h9m4 0h5M12 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0m4 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0',15),'切换设置'))):null
       const overlay=box&&content&&require('react-dom').createPortal(h('div',{className:'tsPopup '+(actions?'tsActions':guide?'tsGuide':'tsMenu'),
-        style:{left:cardX,top:box.bottom+5,width:cardWidth,'--ts-offset':box.x-cardX+'px'},ref:popup,role:actions?'menu':'dialog',tabIndex:actions?-1:undefined,
+        style:{left:cardX,'--ts-top':box.bottom+5+'px',width:cardWidth,'--ts-offset':box.x-cardX+'px'},ref:popup,role:actions?'menu':'dialog',tabIndex:actions?-1:undefined,
         'aria-label':actions?target.item.title:guide?'首次切换工作台':t('topMore'),onPointerEnter:cancel,onPointerLeave:leave,
         onKeyDown:guide?undefined:keyboard,onPointerDown:e=>e.stopPropagation()},content),layer)
       return h('div',{ref:slot,className:'tsSlot','data-mode':mode},header,overlay)
@@ -12261,7 +12261,7 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .tsBar[data-icons=true] .tsTab .tsName,.tsBar[data-small=true] .tsTitle .tsName{display:none}
 .tsSlot .tsBar button:focus-visible,.tsPopup button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
 .tsSlot .tsBar button:active{background:color-mix(in srgb,var(--dsw-alias-label-primary) 13%,transparent)}
-.tsPopup{--tip-bg:var(--dsw-alias-bg-layer-2);background:var(--tip-bg);color:var(--dsw-alias-label-primary);font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;position:fixed;pointer-events:auto;z-index:14;border:1px solid var(--dsw-alias-border-l2);box-shadow:0 8px 28px rgb(0 0 0 / .17),0 2px 5px #0001;box-sizing:border-box;display:flex;flex-direction:column;padding:15px 16px 13px;border-radius:15px;-webkit-app-region:no-drag;user-select:none;max-height:calc(100vh - 72px)}
+.tsPopup{--tip-bg:var(--dsw-alias-bg-layer-2);background:var(--tip-bg);color:var(--dsw-alias-label-primary);font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;position:fixed;pointer-events:auto;z-index:14;border:1px solid var(--dsw-alias-border-l2);box-shadow:0 8px 28px rgb(0 0 0 / .17),0 2px 5px #0001;box-sizing:border-box;display:flex;flex-direction:column;padding:15px 16px 13px;border-radius:15px;-webkit-app-region:no-drag;user-select:none;top:var(--ts-top);max-height:calc(100vh - var(--ts-top) - 12px)}
 .tsPopup.tsGuide:before{content:"";position:absolute;top:-6px;left:clamp(16px,calc(var(--ts-offset) - 6px),calc(100% - 24px));width:10px;height:10px;background:var(--tip-bg);border:1px solid var(--dsw-alias-border-l2);border-width:1px 0 0 1px;transform:rotate(45deg)}
 .tsIntro,.tsPopup footer,.bwSettings .tsHint{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .tsIntro strong{font-size:14px;font-weight:600}
@@ -12274,12 +12274,12 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .tsGuide footer .tsTry:hover{background:#497be0;color:#fff}
 .bwSettings .tsHint{margin:6px 0 12px;color:var(--dsw-alias-label-secondary);font-size:12px}
 .bwSettings .tsHint button{color:var(--dsw-alias-state-business-primary);padding:4px}
-.tsMenu{--ts-row-height:35px;padding:7px;border-radius:13px}
+.tsMenu{--ts-row-height:35px;padding:7px;border-radius:13px;overflow:auto;overscroll-behavior:contain}
 .tsMenu label,.tsMenu .tsOption{display:flex;gap:9px;justify-content:flex-start;align-items:center;min-height:var(--ts-row-height);color:var(--dsw-alias-label-primary);padding:0 10px;width:100%;box-sizing:border-box}
 .tsMenu label{border-bottom:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);padding-bottom:5px}
 .tsMenu input{min-width:0;flex:1;font:inherit;outline:none;color:var(--dsw-alias-label-primary);border:none;background:transparent}
 .tsMenu>.tsOption{margin-top:6px}
-.tsMenu .tsResults{min-height:0;max-height:calc(5 * var(--ts-row-height));overflow:hidden auto;overscroll-behavior:contain;margin:6px 0}
+.tsMenu .tsResults{min-height:var(--ts-row-height);max-height:calc(5 * var(--ts-row-height));overflow:hidden auto;overscroll-behavior:contain;margin:6px 0}
 .tsMenu .tsResults::-webkit-scrollbar{width:8px}
 .tsMenu .tsResults::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 22%,transparent) padding-box}
 .tsMenu .tsResults::-webkit-scrollbar-thumb:hover{background-color:var(--dsw-alias-label-tertiary)}
