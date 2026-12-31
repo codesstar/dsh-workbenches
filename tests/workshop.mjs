@@ -113,10 +113,8 @@ export async function check(t){
   await snap('05-继续制作')
   console.log('PASS card, temporary row, pin, favorite, new vs resume, two author sessions, install and top switch')
   await p.reload()
-  await l('.dshWbWorkbenchHome:visible,.bwDirectory:visible,.tsSlot:visible').first().waitFor({timeout:35000})
-  await wait(1250)
-  if(await l('.bwDirectory:visible').count())await tap(card+' .bwUse.open')
-  else if(!await l('.studioFrame:visible').count())await openPinned()
+  // Refresh must restore this draft without another sidebar click.
+  await l('.studioFrame:visible').waitFor({timeout:35000})
   await design('城市访谈')
   await resize(496,748)
   await act('library')

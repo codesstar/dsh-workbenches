@@ -73,14 +73,8 @@ export async function check(t){
   await f.getByText('预约周五面谈',{exact:false}).first().waitFor()
   await snap('07-更新')
   await p.reload()
-  await wait(1300)
-  if(!await l('.studioFrame:visible').count()){
-    if(!await l('.bwDirectory').count()){
-      await sidebar()
-      await tap('.dshWbWorkbenchHome')
-    }
-    await tap('[data-duo="local:studio-live-1"] .bwUse.open')
-  }
+  // The native sidebar mounts before the installed workbench is restored.
+  await l('.studioFrame:visible').waitFor({timeout:24000})
   await project('线索跟进')
   assert.equal(await f.locator('article').count(),2)
   await f.getByText('预约周五面谈',{exact:false}).first().waitFor()

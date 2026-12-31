@@ -142,6 +142,13 @@ export async function check(t){
   await right(c)
   await act('close')
   await selected(b)
+  await l('.tsUndo button').waitFor()
+  const [bar,notice]=await Promise.all([l('.tsSlot').boundingBox(),l('.tsUndo').boundingBox()])
+  assert.ok(notice.y>=bar.y+bar.height,'Undo notice must clear the full title bar and tab strip')
+  assert.ok(await l(tab(a)).evaluate(el=>{
+    const {x,y,width,height}=el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(x+width/2,y+height/2))
+  }),'the tab must accept clicks while Undo is visible')
   await tap(tab(a))
   await undo()
   await selected(a)

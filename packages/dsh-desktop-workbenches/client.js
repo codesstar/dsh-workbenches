@@ -12315,7 +12315,7 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .bwSettings footer{margin-top:12px;border-top:1px solid var(--dsw-alias-border-l2);padding-top:12px;justify-content:space-between}
 .bwSettings footer button{padding:6px 9px}
 .bwSettings footer button:last-child{background:#527ee6;color:white}
-.bwNotice{z-index:18;top:52px;left:50%;transform:translateX(-50%);border-radius:20px;font-size:13px;padding:7px 15px;pointer-events:none}
+.bwNotice{z-index:18;top:calc(52px + var(--dsh-frame-chrome-top,0px));left:50%;transform:translateX(-50%);border-radius:20px;font-size:13px;padding:7px 15px;pointer-events:none}
 .bwFace,.dshWbWhale .bwLaunch .bwFace{display:grid;place-items:center;position:relative;width:var(--unit);height:var(--unit);color:#f2f5ff;pointer-events:none}
 .bwFace[data-form=pill],.dshWbWhale .bwLaunch .bwFace[data-form=pill]{width:calc(var(--unit)*1.5)}
 .bwFace>svg{grid-area:1/1;z-index:1;display:block;width:calc(var(--unit)*.52);height:calc(var(--unit)*.52);fill:none;stroke:currentColor;stroke-width:2}
@@ -12371,7 +12371,8 @@ body:has(>.rsRegion,>.paMarkLayer:not(.paPairLayer)) .dshWbBody[data-float=yes]>
 .tsMenu .tsModes button,.bwSettings .tsModes button{font-size:12px;padding:0;min-width:0;white-space:normal;line-height:15px;height:auto;min-height:29px}
 .tsMenu .tsModes button[aria-pressed=true]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-business-primary);box-shadow:0 1px 4px color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent)}
 .bwSettings p.tsModeHint{margin:6px 0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
-.tsUndo{pointer-events:auto;position:fixed;z-index:13;top:62px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:calc(100vw - 64px);padding:6px 8px 6px 14px;white-space:nowrap;font-size:13px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:0 4px 16px color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent)}
+/* The Windows caption sits above the tab rail except in full screen. */
+.tsUndo{pointer-events:auto;position:fixed;z-index:13;top:calc(62px + var(--dsh-frame-chrome-top,0px));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:calc(100vw - 64px);padding:6px 8px 6px 14px;white-space:nowrap;font-size:13px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:0 4px 16px color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent)}
 .tsUndo span{overflow:hidden;text-overflow:ellipsis}
 .tsUndo button{font:inherit;font-weight:500;padding:5px 8px;background:none;border:0;color:var(--dsw-alias-state-business-primary);border-radius:6px;cursor:pointer}
 .tsUndo button:hover{background:var(--dsw-alias-interactive-bg-hover)}
